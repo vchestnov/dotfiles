@@ -143,6 +143,67 @@ Reload tmux with `tmux source-file ~/.tmux.conf` (or prefix+r). On remote machin
 load the same tmux configuration; the keyboard mapping belongs on the local X
 desktop and needs no X11 forwarding.
 
+### Copy text from one tmux pane
+
+The configuration uses tmux 3.2 or later. Drag with the left mouse button inside
+a pane, without Shift, then release to copy. tmux keeps the selection within that
+pane even when other panes are beside it. Scrolling up enters that pane's history.
+An application that handles mouse input, such as Vim, can handle the drag itself;
+use prefix+`[` first to select its displayed text with tmux.
+
+For keyboard selection, press prefix+`[` to enter copy mode in the current pane:
+
+| In copy mode | Action |
+| --- | --- |
+| h / j / k / l, arrows | Move the cursor |
+| Ctrl+u / Ctrl+d | Move up / down half a page |
+| ? then text, Enter | Search backward; n repeats the search |
+| v or Space | Start a character selection |
+| V | Select whole lines |
+| Ctrl+v | Toggle rectangular selection |
+| y or Enter | Copy the selection and leave copy mode |
+| q | Leave copy mode without copying |
+
+Paste into another tmux pane with prefix+`]`. Paste into laptop applications with
+their normal paste shortcut, such as Ctrl+v, or Ctrl+Shift+v in st. If you want st's
+own mouse selection instead, prefix+`z` zooms the pane; Shift+drag then selects in
+st. Prefix+`z` restores the layout. Shift+drag bypasses tmux's pane boundaries, so
+zoom first when panes are side by side.
+
+Copies are sent to the laptop terminal using OSC 52, which works over ordinary
+SSH without X11 forwarding. tmux advertises this capability for `st*` terminals.
+On the **laptop**, st must have `int allowwindowops = 1;` in its maintained
+`config.def.h`; upstream defaults to `0`. If needed, change this setting and
+rebuild/install st using the source workflow above, then open a new terminal.
+The remote machine does not need st installed.
+
+When `DISPLAY` is set and `xsel` is installed on the remote machine, the copy also
+runs `xsel --input --clipboard`. With `ssh -X` or `ssh -Y`, this updates the laptop's
+X CLIPBOARD even if st's OSC 52 support is disabled. With a remote desktop's own
+`DISPLAY`, it updates that desktop's clipboard instead. The tmux paste buffer is
+kept in either case. Reattach from the current SSH connection after reconnecting
+so tmux refreshes its forwarded display environment.
+
+After updating the remote checkout, apply the configuration to the running server:
+
+```bash
+tmux source-file ~/dotfiles/tmux.conf
+```
+
+If OSC 52 still does not work after enabling it in st, detach and reattach to
+refresh tmux's cached terminal capabilities. Check `tmux info` inside the session:
+`Ms` must show a string rather than `[missing]`. To test the terminal side from
+the laptop shell outside tmux, run the following, then paste into a laptop app:
+
+```bash
+printf '\033]52;c;dG11eCBjbGlwYm9hcmQgdGVzdA==\007'
+```
+
+It should paste `tmux clipboard test`. See the
+[tmux clipboard guide](https://github.com/tmux/tmux/wiki/Clipboard) and
+[st defaults](https://git.suckless.org/st/file/config.def.h.html) for the upstream
+settings.
+
 ## Firefox profiles in dwm
 
 Alt+Ctrl+P runs `ff-personal --new-tab about:newtab`; Alt+Ctrl+M runs
