@@ -4,6 +4,7 @@ set -Eeuo pipefail
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 python3 - "$repo_dir" <<'PY'
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,15 @@ submit = "f1"
     assert target.read_bytes() == before
     assert not list(home.glob("*.bak.*"))
     assert source.read_text() == shared
+
+    # Symlink cleanup must preserve host-local profiles, trust, and merge state.
+    local_before, state_before = target.read_bytes(), state.read_bytes()
+    cleanup = subprocess.run(
+        ["bash", str(repo / "makesymlinks.sh"), "nothing", "--clean", "--codex"],
+        env={**os.environ, "HOME": str(root), "DOTFILES_DIR": str(repo), "CODEX_HOME": str(home)},
+        capture_output=True, text=True)
+    assert cleanup.returncode == 0, cleanup.stdout + cleanup.stderr
+    assert target.read_bytes() == local_before and state.read_bytes() == state_before
 
     # Shared updates flow through untouched keys; local overrides and trust stay.
     source.write_text(shared.replace('"shared-v1"', '"shared-v2"')

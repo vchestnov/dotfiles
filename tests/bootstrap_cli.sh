@@ -303,5 +303,6 @@ bash "$repo_dir/tests/pysecdec_installer.sh"
 bash "$repo_dir/tests/nvm_shell.sh"
 bash "$repo_dir/tests/amflow_installer.sh"
 bash "$repo_dir/tests/codex_profile.sh"
+bash "$repo_dir/tests/makesymlinks_cli.sh"
 
 printf 'bootstrap CLI checks passed\n'

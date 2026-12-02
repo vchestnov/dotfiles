@@ -16,10 +16,7 @@ XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 
 DRY_RUN=0
-if [[ "${1-}" == "--dry" ]]; then
-    DRY_RUN=1
-    shift
-fi
+CLEAN=0
 
 # =============================================================================
 # SETUP: tools
@@ -108,6 +105,7 @@ trap 'handle_error $LINENO' ERR
 
 # Helpers
 ensure_dir() {
+    if (( CLEAN )); then return 0; fi
     if [ ! -d "$1" ]; then
         if (( DRY_RUN )); then
             log_info "[dry-run] Would create directory: $1"
@@ -116,6 +114,15 @@ ensure_dir() {
         mkdir -p "$1"
         log_info "Created directory: $1"
     fi
+}
+
+set_directory_permissions() {
+    if (( CLEAN )); then return 0; fi
+    if (( DRY_RUN )); then
+        log_info "[dry-run] Would set directory permissions: $1 $2"
+        return 0
+    fi
+    chmod "$1" "$2"
 }
 
 backup_path() {
@@ -129,6 +136,11 @@ link_file() {
     local src=$1
     local dest=$2
     local label=${3:-}
+
+    if (( CLEAN )); then
+        clean_link "$src" "$dest" "$label"
+        return 0
+    fi
 
     if [ ! -e "$src" ] && [ ! -L "$src" ]; then
         log_warn "Source missing, skipping: $src${label:+ ($label)}"
@@ -166,9 +178,65 @@ link_file() {
     log_info "Linked: $dest -> $src${label:+ ($label)}"
 }
 
+clean_link() {
+    local src=$1 dest=$2 label=${3:-} current resolved parent
+    [[ -L "$dest" ]] || return 0
+    current=$(readlink -- "$dest")
+    if [[ "$current" == /* ]]; then
+        resolved=$(realpath -ms -- "$current")
+    else
+        resolved=$(realpath -ms -- "$(dirname -- "$dest")/$current")
+    fi
+    if [[ "$resolved" != "$(realpath -ms -- "$src")" ]]; then
+        log_info "Preserving custom symlink: $dest -> $current"
+        return 0
+    fi
+    # Unlink the destination entry, never an entry reached through a parent
+    # symlink into the checkout (including links tracked by the repository).
+    parent=$(realpath -m -- "$(dirname -- "$dest")")
+    if [[ "$parent" == "$DOTFILES_REAL_DIR" || "$parent" == "$DOTFILES_REAL_DIR/"* \
+        || "$parent" == "$SCRIPT_REAL_DIR" || "$parent" == "$SCRIPT_REAL_DIR/"* ]]; then
+        log_warn "Preserving symlink inside the repository: $dest"
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        log_info "[dry-run] Would remove symlink: $dest -> $current${label:+ ($label)}"
+    else
+        rm -- "$dest"
+        log_info "Removed symlink: $dest -> $current${label:+ ($label)}"
+    fi
+}
+
+link_directory_entries() {
+    local source_dir=$1 destination_dir=$2 label=$3 executable=${4:-0} entry
+    if (( CLEAN )); then
+        # Enumerate destinations so links to deleted source entries are found.
+        for entry in "$destination_dir"/*; do
+            [[ -L "$entry" ]] || continue
+            clean_link "$source_dir/${entry##*/}" "$entry" "$label"
+        done
+        return 0
+    fi
+    [[ -d "$source_dir" ]] || return 0
+    ensure_dir "$destination_dir"
+    for entry in "$source_dir"/*; do
+        if (( executable )); then
+            [[ -f "$entry" ]] || continue
+        else
+            [[ -e "$entry" ]] || continue
+        fi
+        link_file "$entry" "$destination_dir/${entry##*/}" "$label"
+        if (( executable && ! DRY_RUN )); then chmod +x "$entry"; fi
+    done
+}
+
 sync_codex_profile() {
     local source="$DOTFILES_DIR/config/codex/dotfiles.config.toml"
     local -a arguments=()
+    if (( CLEAN )); then
+        log_info "Preserving host-local Codex profile and defaults snapshot: $CODEX_HOME"
+        return 0
+    fi
     if [[ ! -f "$source" ]]; then
         log_warn "Source missing, skipping: $source (Codex shared defaults)"
         return 0
@@ -188,11 +256,40 @@ sync_codex_profile() {
 # or set BOOTSTRAP_PROFILE in the environment.
 
 BOOTSTRAP_PROFILE="${BOOTSTRAP_PROFILE:-desktop}"
+profile_seen=0
+LINK_OPTIONS=()
+while (( $# )); do
+    case "$1" in
+        --dry) DRY_RUN=1 ;;
+        --clean) CLEAN=1 ;;
+        desktop|server|nothing|test)
+            if (( profile_seen )); then log_error 'Only one profile may be selected.'; exit 2; fi
+            BOOTSTRAP_PROFILE=$1
+            profile_seen=1
+            ;;
+        --codex|--fontconfig|--neovim|--user-dirs) LINK_OPTIONS+=("$1") ;;
+        -h|--help)
+            cat <<'EOF'
+Usage: makesymlinks.sh [PROFILE] [--dry] [--clean] [LINK OPTIONS]
 
-if [[ $# -gt 0 ]]; then
-    BOOTSTRAP_PROFILE="$1"
+Profiles: desktop (default), server, nothing, test
+Options may appear before or after the profile.
+  --dry          inspect without changing files or permissions
+  --clean        remove matching repository symlinks for the selected profile
+  --codex        sync host-local Codex preferences (preserved by --clean)
+  --fontconfig   include font configuration
+  --neovim       include Neovim configuration
+  --user-dirs    include XDG user directory configuration
+
+Cleanup preserves regular files, custom symlinks, directories, and backups.
+It does not restore backups or distinguish links made by different runs.
+EOF
+            exit 0
+            ;;
+        *) log_error "Unknown profile or link option: $1"; exit 2 ;;
+    esac
     shift
-fi
+done
 
 log_info "Using bootstrap profile: $BOOTSTRAP_PROFILE"
 
@@ -296,15 +393,13 @@ esac
 
 DO_FONTCONFIG=$DO_GUI
 DO_USER_DIRS=0
-while (( $# )); do
-    case "$1" in
+for option in "${LINK_OPTIONS[@]}"; do
+    case "$option" in
         --codex) DO_CODEX=1 ;;
         --fontconfig) DO_FONTCONFIG=1 ;;
         --neovim) DO_NEOVIM=1 ;;
         --user-dirs) DO_USER_DIRS=1 ;;
-        *) log_error "Unknown link option: $1"; exit 2 ;;
     esac
-    shift
 done
 
 # Logging
@@ -317,13 +412,16 @@ log_success() { printf "\033[1;32m[SUCCESS]\033[0m %s\n" "$@"; }
 # SECTION 01: Sanity check
 # =============================================================================
 
-if [ ! -d "$DOTFILES_DIR" ]; then
+if [[ ! -d "$DOTFILES_DIR" ]] && (( ! CLEAN )); then
     log_error "DOTFILES_DIR does not exist: $DOTFILES_DIR"
     exit 1
 fi
+DOTFILES_REAL_DIR=$(realpath -m -- "$DOTFILES_DIR")
+SCRIPT_REAL_DIR=$(realpath -m -- "$SCRIPT_DIR")
 
 log_info "Using DOTFILES_DIR=$DOTFILES_DIR"
 log_info "Using XDG_CONFIG_HOME=$XDG_CONFIG_HOME"
+if (( CLEAN )); then log_info 'Cleanup removes matching symlinks; backups and host-local files are preserved.'; fi
 
 # =============================================================================
 # SECTION 02: Basic shell dotfiles in $HOME
@@ -452,7 +550,7 @@ if \
     (( DO_NEOVIM )) && \
     : \
 ; then
-    if [ -d "${NVIM_CONFIG_SOURCE:-$DOTFILES_DIR/config/nvim}" ]; then
+    if [[ -d "${NVIM_CONFIG_SOURCE:-$DOTFILES_DIR/config/nvim}" ]] || (( CLEAN )); then
         ensure_dir "$XDG_CONFIG_HOME"
         link_file "${NVIM_CONFIG_SOURCE:-$DOTFILES_DIR/config/nvim}" \
                   "${NVIM_CONFIG_TARGET:-$XDG_CONFIG_HOME/nvim}" \
@@ -476,7 +574,7 @@ if \
     : \
 ; then
     # Scientific & TeXLive env helpers (if you use them via .profile/.bashrc)
-    if [ -f "$DOTFILES_DIR/config/scientific-env.sh" ]; then
+    if [[ -f "$DOTFILES_DIR/config/scientific-env.sh" ]] || (( CLEAN )); then
         link_file "$DOTFILES_DIR/config/scientific-env.sh" \
                   "$XDG_CONFIG_HOME/scientific-env.sh" \
                   "scientific env"
@@ -487,7 +585,7 @@ if \
     (( DO_TEX )) && \
     : \
 ; then
-    if [ -f "$DOTFILES_DIR/config/texlive-env.sh" ]; then
+    if [[ -f "$DOTFILES_DIR/config/texlive-env.sh" ]] || (( CLEAN )); then
         link_file "$DOTFILES_DIR/config/texlive-env.sh" \
                   "$XDG_CONFIG_HOME/texlive-env.sh" \
                   "texlive env"
@@ -498,8 +596,7 @@ if \
     (( DO_NPM )) && \
     : \
 ; then
-    echo "Hello!"
-    if [ -f "$DOTFILES_DIR/config/npm/npmrc" ]; then
+    if [[ -f "$DOTFILES_DIR/config/npm/npmrc" ]] || (( CLEAN )); then
         link_file "$DOTFILES_DIR/config/npm/npmrc" \
                   "$XDG_CONFIG_HOME/npmrc" \
                   "npmrc"
@@ -527,11 +624,11 @@ if \
 ; then
     # SSH
     ensure_dir "$HOME/.ssh"
-    chmod 700 "$HOME/.ssh"
+    set_directory_permissions 700 "$HOME/.ssh"
 
-    if [ -f "$DOTFILES_DIR/ssh/config" ]; then
+    if [[ -f "$DOTFILES_DIR/ssh/config" ]] || (( CLEAN )); then
         link_file "$DOTFILES_DIR/ssh/config" "$HOME/.ssh/config" "ssh config"
-        chmod 600 "$HOME/.ssh/config" || true
+        # The destination is a repository symlink; never chmod through it.
     fi
 fi
 
@@ -541,9 +638,9 @@ if \
 ; then
     # GPG agent
     ensure_dir "$HOME/.gnupg"
-    chmod 700 "$HOME/.gnupg"
+    set_directory_permissions 700 "$HOME/.gnupg"
 
-    if [ -f "$DOTFILES_DIR/gnupg/gpg-agent.conf" ]; then
+    if [[ -f "$DOTFILES_DIR/gnupg/gpg-agent.conf" ]] || (( CLEAN )); then
         link_file "$DOTFILES_DIR/gnupg/gpg-agent.conf" \
                   "$HOME/.gnupg/gpg-agent.conf" \
                   "gpg-agent.conf"
@@ -560,18 +657,7 @@ if \
 ; then
     ensure_dir "$HOME/.local/bin"
 
-    if [ -d "$DOTFILES_DIR/scripts" ]; then
-        log_info "Linking repo-managed scripts from $DOTFILES_DIR/scripts into $HOME/.local/bin"
-        for script in "$DOTFILES_DIR"/scripts/*; do
-            [ -f "$script" ] || continue
-            dest="$HOME/.local/bin/$(basename "$script")"
-            link_file "$script" "$dest" "user script"
-            # Keep source executable; dest inherits via symlink
-            if (( ! DRY_RUN )); then
-                chmod +x "$script"
-            fi
-        done
-    fi
+    link_directory_entries "$DOTFILES_DIR/scripts" "$HOME/.local/bin" "user script" 1
 fi
 
 # =============================================================================
@@ -580,13 +666,13 @@ fi
 
 if \
     (( DO_WOLFRAM)) && \
-    [ -d "$DOTFILES_DIR/Wolfram" ] && \
+    { [[ -d "$DOTFILES_DIR/Wolfram" ]] || (( CLEAN )); } && \
     : \
 ; then
     ensure_dir "$HOME/.Wolfram"
 
     # Kernel/init.m
-    if [ -f "$DOTFILES_DIR/Wolfram/Kernel/init.m" ]; then
+    if [[ -f "$DOTFILES_DIR/Wolfram/Kernel/init.m" ]] || (( CLEAN )); then
         ensure_dir "$HOME/.Wolfram/Kernel"
         link_file "$DOTFILES_DIR/Wolfram/Kernel/init.m" \
                   "$HOME/.Wolfram/Kernel/init.m" \
@@ -594,15 +680,7 @@ if \
     fi
 
     # Applications/* -> ~/.Wolfram/Applications/*
-    if [ -d "$DOTFILES_DIR/Wolfram/Applications" ]; then
-        ensure_dir "$HOME/.Wolfram/Applications"
-        for app in "$DOTFILES_DIR"/Wolfram/Applications/*; do
-            [ -e "$app" ] || continue
-            name=$(basename "$app")
-            link_file "$app" "$HOME/.Wolfram/Applications/$name" \
-                      "Wolfram Application $name"
-        done
-    fi
+    link_directory_entries "$DOTFILES_DIR/Wolfram/Applications" "$HOME/.Wolfram/Applications" "Wolfram application"
 fi
 
 # =============================================================================
@@ -611,14 +689,14 @@ fi
 
 if \
     (( DO_TEMPLATES )) && \
-    [ -d "$DOTFILES_DIR/templates" ] && \
+    { [[ -d "$DOTFILES_DIR/templates" ]] || (( CLEAN )); } && \
     : \
 ; then
     ensure_dir "$HOME/dev"
     ensure_dir "$HOME/dev/templates"
 
     # LaTeX note templates for ZK workflow
-    if [ -d "$DOTFILES_DIR/templates/latex" ]; then
+    if [[ -d "$DOTFILES_DIR/templates/latex" ]] || (( CLEAN )); then
         link_file "$DOTFILES_DIR/templates/latex" \
                   "$HOME/dev/templates/latex" \
                   "LaTeX templates (ZK)"
@@ -646,23 +724,23 @@ if \
 	# (These are plain files; linking is typically fine. kritadisplayrc may be machine-dependent.)
 	if [ -f "$DOTFILES_DIR/dotfiles-private/kritarc" ] || \
 	   [ -f "$DOTFILES_DIR/config/kritashortcutsrc" ] || \
-	   [ -f "$DOTFILES_DIR/config/kritadisplayrc" ]; then
+	   [ -f "$DOTFILES_DIR/config/kritadisplayrc" ] || (( CLEAN )); then
 
 		ensure_dir "$XDG_CONFIG_HOME"
 
-		if [ -f "$DOTFILES_DIR/dotfiles-private/kritarc" ]; then
+		if [[ -f "$DOTFILES_DIR/dotfiles-private/kritarc" ]] || (( CLEAN )); then
 			link_file "$DOTFILES_DIR/dotfiles-private/kritarc" \
 					  "$XDG_CONFIG_HOME/kritarc" \
 					  "Krita config"
 		fi
 
-		if [ -f "$DOTFILES_DIR/config/kritashortcutsrc" ]; then
+		if [[ -f "$DOTFILES_DIR/config/kritashortcutsrc" ]] || (( CLEAN )); then
 			link_file "$DOTFILES_DIR/config/kritashortcutsrc" \
 					  "$XDG_CONFIG_HOME/kritashortcutsrc" \
 					  "Krita shortcuts"
 		fi
 
-		if [ -f "$DOTFILES_DIR/config/kritadisplayrc" ]; then
+		if [[ -f "$DOTFILES_DIR/config/kritadisplayrc" ]] || (( CLEAN )); then
 			link_file "$DOTFILES_DIR/config/kritadisplayrc" \
 					  "$XDG_CONFIG_HOME/kritadisplayrc" \
 					  "Krita display"
@@ -670,19 +748,7 @@ if \
 	fi
 
 	# Presets/resources -> ~/.local/share/krita (merge individual files)
-	if [ -d "$DOTFILES_DIR/krita/paintoppresets" ]; then
-		ensure_dir "$HOME/.local/share"
-		ensure_dir "$HOME/.local/share/krita"
-		ensure_dir "$HOME/.local/share/krita/paintoppresets"
-
-		for preset in "$DOTFILES_DIR"/krita/paintoppresets/*; do
-			[ -e "$preset" ] || continue
-			name=$(basename "$preset")
-			link_file "$preset" \
-					  "$HOME/.local/share/krita/paintoppresets/$name" \
-					  "Krita paintop preset $name"
-		done
-	fi
+	link_directory_entries "$DOTFILES_DIR/krita/paintoppresets" "$HOME/.local/share/krita/paintoppresets" "Krita paintop preset"
 fi
 
 

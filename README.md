@@ -42,6 +42,22 @@ Create symlinks:
 ./makesymlinks.sh
 ```
 
+Use `./makesymlinks.sh server` for server configuration. Inspect either profile
+without changing files or permissions with `--dry`.
+
+Remove matching repository symlinks for a profile with `--clean`, for example:
+
+```sh
+./makesymlinks.sh desktop --clean --dry
+./makesymlinks.sh desktop --clean
+./makesymlinks.sh server
+```
+
+Cleanup preserves regular files, custom symlinks, directories, backups, and
+host-local Codex settings. It removes matching links from earlier runs too;
+it does not restore backups or identify which run created a link. Choose the
+profile and optional link flags whose configuration you want to remove.
+
 Inspect the resolved desktop plan, then apply it:
 
 ```sh

@@ -242,6 +242,14 @@ around the particular command, or check every failure explicitly in such a helpe
 Persistent configuration belongs in repository assets distributed by
 `../makesymlinks.sh`. Its targeted `nothing --fontconfig`, `nothing --neovim`, and
 `nothing --user-dirs` options support configuration needed by individual installers.
+`--dry` inspects linking or cleanup without changing files or permissions.
+`--clean` removes only symlinks pointing to the expected repository assets for
+the selected profile and optional link flags. Flags can precede or follow the
+profile. Cleanup includes dangling links, but preserves custom links, regular
+files, directories, backups, and host-local Codex profiles/defaults snapshots.
+It never restores backups automatically or distinguishes links from different
+runs. Preview a desktop cleanup with `../makesymlinks.sh desktop --clean --dry`;
+after cleanup, reapply `server` to restore its shared links.
 System assets are installed from repository files. For generated files containing
 host paths, use `write_generated_file PATH [MODE]` with a heredoc; it backs up
 changed paths and never writes through an existing symlink.
