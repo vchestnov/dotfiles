@@ -92,6 +92,10 @@ register_component procs \
     --installer install_procs --file cli-tools.sh \
     --method 'pinned source release'
 
+register_component graph-easy \
+    --installer install_graph_easy --file graph-easy.sh \
+    --method 'pinned CPAN tarball'
+
 register_component leaf \
     --installer install_leaf --file leaf.sh \
     --method 'pinned upstream binary'

@@ -94,6 +94,26 @@ user-local `go` toolchain component. The `tlrc` component installs the command
 integration, follow its [upstream setup instructions](https://github.com/ajeetdsouza/zoxide#installation)
 in the repository-managed shell configuration.
 
+## Graph::Easy
+
+`./bootstrap.sh nothing --only graph-easy` installs the pinned CPAN source
+tarball without sudo. It is optional for both profiles; add `--enable graph-easy`
+to a desktop or server run to include it. Perl and Make must already be available.
+The archive is verified against `GRAPH_EASY_TARBALL_SHA256` before extraction.
+
+`GRAPH_EASY_VERSION` defaults to `0.76`. Sources are kept under
+`$SRC_DIR/graph-easy-$GRAPH_EASY_VERSION`, downloaded archives under
+`$XDG_CACHE_HOME/bootstrap/downloads`, and generated build files under `$BUILD_DIR`.
+The private installation lives in `$XDG_DATA_HOME/graph-easy/$GRAPH_EASY_VERSION`;
+override `GRAPH_EASY_INSTALL_PREFIX` to change it. `$BIN_DIR/graph-easy` is a
+launcher that selects those Perl modules without changing `PERL5LIB` or shell
+startup files. Existing launchers are backed up when replaced.
+
+To select another release, set `GRAPH_EASY_VERSION` and its matching
+`GRAPH_EASY_TARBALL_SHA256`; `GRAPH_EASY_TARBALL_URL` can override the CPAN URL.
+The base installation renders ASCII without Graphviz. Native SVG output needs
+the separate `Graph::Easy::As_svg` module; rendering through `dot` needs Graphviz.
+
 ## Vim
 
 Vim is built without embedded Python (`-python`, `-python3`), so its executable

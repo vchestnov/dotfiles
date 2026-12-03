@@ -56,6 +56,24 @@ run_plan leaf-only nothing --only leaf
 grep -q '^  leaf[[:space:]]\+pinned upstream binary$' "$tmp_dir/leaf-only.out" \
     || fail 'leaf component was not independently selectable'
 
+for profile in desktop server; do
+    run_plan "graph-easy-$profile" "$profile" --only graph-easy
+    grep -q '^  graph-easy[[:space:]]\+pinned CPAN tarball$' "$tmp_dir/graph-easy-$profile.out" \
+        || fail 'Graph::Easy must offer a pinned tarball installer in both profiles'
+    [[ $(awk '/^  [a-z]/ {count++} END {print count}' "$tmp_dir/graph-easy-$profile.out") == 1 ]] \
+        || fail 'Graph::Easy must not select sudo or unrelated components'
+    if grep -q '^  graph-easy[[:space:]]' "$tmp_dir/$profile.out"; then
+        fail 'Graph::Easy must remain optional'
+    fi
+done
+run_plan graph-easy-enabled server --enable graph-easy
+grep -q '^  graph-easy[[:space:]]' "$tmp_dir/graph-easy-enabled.out" \
+    || fail 'Graph::Easy could not be enabled alongside a profile'
+run_plan graph-easy-skipped server --enable graph-easy --skip graph-easy
+if grep -q '^  graph-easy[[:space:]]' "$tmp_dir/graph-easy-skipped.out"; then
+    fail 'Graph::Easy could not be skipped'
+fi
+
 run_plan amflow-only nothing --only amflow
 grep -q '^  amflow[[:space:]]\+tracked upstream source + C++ solver$' "$tmp_dir/amflow-only.out" \
     || fail 'AMFlow must be independently selectable with its native solver'
@@ -297,6 +315,7 @@ grep -q '^selected_components=$' "$tmp_dir/empty-run/state/bootstrap/last-run" \
 
 bash "$repo_dir/tests/bootstrap_runner.sh"
 bash "$repo_dir/tests/bootstrap_cli_tools.sh"
+bash "$repo_dir/tests/graph_easy_installer.sh"
 bash "$repo_dir/tests/ssh_agent.sh"
 bash "$repo_dir/tests/lsp_installers.sh"
 bash "$repo_dir/tests/pysecdec_installer.sh"
