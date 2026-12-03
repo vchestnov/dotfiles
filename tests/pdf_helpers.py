@@ -9,7 +9,7 @@ import unittest
 
 repo = Path(__file__).resolve().parents[1]
 inverse = runpy.run_path(str(repo / "scripts/tex-inverse-search"))
-regexp = runpy.run_path(str(repo / "scripts/zathura-regex-search"))
+regexp = runpy.run_path(str(repo / "scripts/pdf-regex-search"))
 
 
 class CodeReferenceTests(unittest.TestCase):

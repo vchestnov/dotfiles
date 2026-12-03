@@ -44,7 +44,7 @@ determines spaces, line breaks and reading order. Scans need a searchable text
 layer; annotation popups are not page text. Expressions matching only a position,
 such as `^`, have no visible text to highlight.
 
-The helper is [scripts/zathura-regex-search](../../scripts/zathura-regex-search),
+The helper is [scripts/pdf-regex-search](../../scripts/pdf-regex-search),
 with [the Vim matcher](../../scripts/lib/zathura-regex.vim). It requires system
 Python with PyGObject and Poppler (`python3-gi`, `gir1.2-poppler-0.18` on Ubuntu),
 Vim, dmenu and a session D-Bus. Searches from the viewer shortcuts are silent,
