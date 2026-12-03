@@ -56,6 +56,14 @@ git merge --ff-only update/upstream-2026-10
 Check dwm in a separate X session and check slock locking/unlocking before replacing
 your normal binaries. Compilation alone does not check these behaviors.
 
+GTK tests in Xephyr must also use a private `XDG_RUNTIME_DIR`, created before
+starting `dbus-run-session`. Once the test display is known, update that private
+bus's activation environment with `dbus-update-activation-environment DISPLAY
+XDG_RUNTIME_DIR` (without `--systemd`). Otherwise D-Bus-activated accessibility
+services can inherit the desktop display and runtime directory, reuse its AT-SPI
+socket, and remove that socket when the test exits. Keep those test services off
+the normal desktop's runtime directory even when the X server is separate.
+
 ## Record and install the checked version
 
 ```bash
