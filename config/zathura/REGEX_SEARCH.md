@@ -2,7 +2,8 @@
 
 Press `/`, enter a Vim expression in the dmenu prompt, and press Enter. Do not
 include enclosing slashes. Matches are highlighted in the PDF and the selected
-match is centered in the viewer.
+match is centered vertically. Your zoom and horizontal panning are preserved,
+so navigating with `n` / `N` keeps cropped margins out of view.
 
 | Keys | Action |
 | --- | --- |
@@ -56,15 +57,29 @@ Ex commands. Per-window results live in `$XDG_RUNTIME_DIR/zathura-regex`, fallin
 back to `$XDG_CACHE_HOME/zathura-regex` or `~/.cache/zathura-regex`. A PDF rebuild
 invalidates the stored match positions on the next `n` or `N`.
 
-## Zathura 0.5.14 highlighting correction
+## Zathura 0.5.14 corrections
 
 The installed 0.5.14 release frees rectangle lists after transferring them to
 page widgets in its D-Bus `HighlightRects` handler. Repeated highlighting then
 uses freed memory and crashes. [highlight-ownership.patch](highlight-ownership.patch)
 corrects that ownership, as in the
 [upstream implementation](https://github.com/pwmt/zathura/blob/develop/zathura/dbus-interface.c),
-and marks the build `0.5.14+highlightfix`. The helper refuses unmarked 0.5.x
+and marks the build with `+highlightfix`. The helper refuses unmarked 0.5.x
 windows so that reopening the viewer is safe after installation.
+
+[preserve-search-pan.patch](preserve-search-pan.patch) also makes
+`search-hadjust false` preserve the horizontal offset within the page for both
+regexp and native search navigation. The original implementation still reset
+the view to the page center with that setting disabled. Across columns, the fix
+carries the same offset to the target page. The configuration disables horizontal
+search adjustment.
+
+[preserve-link-pan.patch](preserve-link-pan.patch) extends that behavior to
+internal PDF links such as equation references. `link-hadjust false` preserves
+the horizontal offset instead of resetting to automatic page alignment, and
+`link-zoom false` keeps the current zoom even when a link specifies another one.
+These apply to both double-click links and `f` navigation. The complete build is
+marked `0.5.14+highlightfix+hpanfix+linkpanfix`.
 
 The corrected executable is installed as `~/.local/bin/zathura`. Close and reopen
 existing Zathura windows once, using that executable. The configuration and
@@ -85,6 +100,8 @@ printf '647aca4d494315905d236504576e35b7568a4d702e56aa4590295a9f6a7259bd  %s\n' 
 mkdir "$build_root/source"
 tar -xf "$build_root/zathura.tar.xz" -C "$build_root/source" --strip-components=1
 patch -d "$build_root/source" -p1 -i "$repo_dir/config/zathura/highlight-ownership.patch"
+patch -d "$build_root/source" -p1 -i "$repo_dir/config/zathura/preserve-search-pan.patch"
+patch -d "$build_root/source" -p1 -i "$repo_dir/config/zathura/preserve-link-pan.patch"
 plugin_dir=$(pkg-config --variable=plugindir zathura)
 meson setup "$build_root/build" "$build_root/source" --prefix="$HOME/.local" \
   --libdir="${plugin_dir%/zathura}" --buildtype=release \
@@ -95,4 +112,4 @@ install -Dm755 "$build_root/build/zathura" "$HOME/.local/bin/zathura"
 
 This installs only the corrected executable and reuses the existing plugins. It
 does not change the system Zathura installation or plugin ABI. After installation,
-`~/.local/bin/zathura --version` should report `0.5.14+highlightfix`.
+`~/.local/bin/zathura --version` should report `0.5.14+highlightfix+hpanfix+linkpanfix`.

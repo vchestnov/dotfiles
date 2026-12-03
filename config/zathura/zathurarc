@@ -11,6 +11,13 @@ set database sqlite
 
 set guioptions none
 
+# Keep manual horizontal panning while navigating search matches.
+set search-hadjust false
+
+# Preserve the viewport's horizontal pan and zoom on internal PDF links.
+set link-hadjust false
+set link-zoom false
+
 # map D exec "sh -c 'zathura --fork -P $PAGE -- \"$FILE\" >/dev/null 2>&1'"
 map D exec "zathura --fork --log-level=error -P $PAGE -- $FILE"
 

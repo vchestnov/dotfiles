@@ -1,0 +1,27 @@
+--- a/zathura/links.c
++++ b/zathura/links.c
+@@ -159,6 +159,13 @@
+   if (link->target.destination_type == ZATHURA_LINK_DESTINATION_XYZ && link->target.left != -1 &&
+       link_hadjust == true) {
+     pos_x += shiftx * cell_width / doc_width;
++  } else if (link_hadjust == false) {
++    /* Carry the current horizontal pan to the destination page. */
++    double current_page_x = 0, unused_y = 0;
++    page_number_to_position(document, zathura_document_get_current_page_number(document),
++                            0.5, 0.5, &current_page_x, &unused_y);
++    page_number_to_position(document, link->target.page_number, 0.5, 0.5, &pos_x, &unused_y);
++    pos_x += zathura_document_get_position_x(document) - current_page_x;
+   } else {
+     pos_x = -1; /* -1 means automatic */
+   }
+--- a/meson.build
++++ b/meson.build
+@@ -21,7 +21,7 @@
+ conf_data.set('ZVREV', version_array[2])
+ conf_data.set('ZVAPI', plugin_api_version)
+ conf_data.set('ZVABI', plugin_abi_version)
+-conf_data.set('version', version + '+highlightfix+hpanfix')
++conf_data.set('version', version + '+highlightfix+hpanfix+linkpanfix')
+ 
+ cc = meson.get_compiler('c')
+ 

@@ -1,0 +1,41 @@
+--- a/zathura/synctex.c
++++ b/zathura/synctex.c
+@@ -311,6 +311,12 @@
+   pos_y += (center_y - (double)cell_height / 2) / (double)doc_height;
+   if (search_hadjust == true) {
+     pos_x += (center_x - (double)cell_width / 2) / (double)doc_width;
++  } else {
++    /* Keep the viewport's offset within the page, including across columns. */
++    double current_page_x = 0, current_page_y = 0;
++    page_number_to_position(document, zathura_document_get_current_page_number(document),
++                            0.5, 0.5, &current_page_x, &current_page_y);
++    pos_x += zathura_document_get_position_x(document) - current_page_x;
+   }
+ 
+   /* move to position */
+--- a/zathura/shortcuts.c
++++ b/zathura/shortcuts.c
+@@ -988,6 +988,12 @@
+     if (search_hadjust == true) {
+       const double center_x = (rectangle.x1 + rectangle.x2) / 2;
+       pos_x += (center_x - (double)cell_width / 2) / (double)doc_width;
++    } else {
++      /* Keep the viewport's offset within the page, including across columns. */
++      double current_page_x = 0, current_page_y = 0;
++      page_number_to_position(zathura->document, zathura_document_get_current_page_number(zathura->document),
++                              0.5, 0.5, &current_page_x, &current_page_y);
++      pos_x += zathura_document_get_position_x(zathura->document) - current_page_x;
+     }
+ 
+     /* move to position */
+--- a/meson.build
++++ b/meson.build
+@@ -21,7 +21,7 @@
+ conf_data.set('ZVREV', version_array[2])
+ conf_data.set('ZVAPI', plugin_api_version)
+ conf_data.set('ZVABI', plugin_abi_version)
+-conf_data.set('version', version + '+highlightfix')
++conf_data.set('version', version + '+highlightfix+hpanfix')
+ 
+ cc = meson.get_compiler('c')
+ 
