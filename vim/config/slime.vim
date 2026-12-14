@@ -11,45 +11,8 @@ let g:dotfiles_slime_config_loaded = 1
 let g:slime_target = 'vimterminal'
 let g:slime_paste_file = '/tmp/.slime_paste'
 let g:slime_python_ipython = 1
-let g:slime_mma_paste_index = 0
-let g:slime_asir_paste_index = 0
 
-function! _EscapeText_mma(text)
-    let text = substitute(a:text, "\n*$", "", "")
-    if count(text, "\n") >= 2
-        let file = printf('/tmp/.seva.slime.%c.m', 97 + g:slime_mma_paste_index)
-        let g:slime_mma_paste_index = (g:slime_mma_paste_index + 1) % 26
-        call writefile(split(a:text, "\n"), file, 'b')
-        return ['Get["' . file . '"]' . "\n"]
-    else
-        return [text . "\n"]
-    endif
-endfunction
-
-function! _EscapeText_mmaCodeInspect(text)
-    echo 'mmaCodeInspect'
-    let text = substitute(a:text, "\n*$", "", "")
-    if count(text, "\n") >= 2
-        let file = printf('/tmp/.seva.slime.%c.m', 97 + g:slime_mma_paste_index)
-        let g:slime_mma_paste_index = (g:slime_mma_paste_index + 1) % 26
-        call writefile(split(a:text, "\n"), file, 'b')
-        return ['ReadString["' . file . '"] // CodeInspect' . "\n"]
-    else
-        return ['"' . text . '" // CodeInspect' . "\n"]
-    endif
-endfunction
-
-function! _EscapeText_asir(text)
-    let text = substitute(a:text, "\n*$", "", "")
-    if count(text, "\n") >= 2
-        let file = printf('/tmp/.seva.slime.%c.rr', 97 + g:slime_asir_paste_index)
-        let g:slime_asir_paste_index = (g:slime_asir_paste_index + 1) % 26
-        call writefile(add(split(a:text, "\n"), 'end$'), file, 'b')
-        return ['load("' . file . '");' . "\n"]
-    else
-        return [text . "\n"]
-    endif
-endfunction
+execute 'source ' . fnameescape(fnamemodify(expand('<sfile>:p'), ':h') . '/slime-escape.vim')
 
 function! ReplV(first, ...)
     let l:size = a:first =~# '^\d\+$' ? str2nr(a:first) : 0

@@ -1,133 +1,30 @@
-# Wolfram Tree-sitter Notes
+# Wolfram editing in Neovim
 
-## Current state
+The Neovim config registers `.m`, `.wl`, `.wls`, `.wlt`, and `.mt` as `mma`.
+On first launch `nvim-treesitter` builds the pinned [Wolfram Research grammar](https://github.com/WolframResearch/tree-sitter-wolfram)
+as `wolfram_research`. Open the buffer again after the build finishes. The
+parser is also available through `:TSInstall wolfram_research` in this config.
+Use `:InspectTree` to inspect a buffer's parse.
 
-The Wolfram Language Tree-sitter experiment is partially working in Neovim:
+Tree-sitter supplies highlighting and structural selection. Use `va=` or `vi=`
+for an assignment or its right-hand side and `vaF` or `viF` for a call or its
+arguments. The [local queries](queries/wolfram_research/) match the pinned
+parser's node names. Vim syntax stays enabled for the shared comment, indentation,
+and completion helpers. The shared ftplugin supplies section folds and
+`:MathematicaCleanup`. To isolate parser-related behavior, start a session with
+`nvim --cmd 'let g:dotfiles_wolfram_treesitter = 0'`.
 
-- parser loads successfully
-- highlighting works
-- folding via Tree-sitter is not reliable on realistic multiline Wolfram code
-- Wolfram buffers currently use indent-based folding instead
-- Tree-sitter textobjects for Wolfram are experimental
+Tab opens or cycles completion and Enter accepts a selected item. In `Get["…"]`,
+the path menu uses the working directory, the buffer's directory, and a cached
+Wolfram `$Path`. Symbol completion searches the live buffer, saved project files,
+system symbols, and external packages. The kernel and ripgrep cache queries run
+in the background. Use `:WolframRefreshGetPaths` and `:WolframRefreshSymbols` to
+refresh the caches. `Space w d` uses the package-definition fallback.
 
-The main reason is that the upstream Wolfram grammar does not yet parse some real-world multiline constructs robustly enough for folds/textobjects to be trustworthy.
+Run `:LspOn` to add language-server suggestions and navigation for the session.
+`:LspOff` stops the configured servers. `:ReplV math-tui` opens a REPL and `F1`
+sends the current paragraph or visual selection. See the [Vim LSP guide](../../LSP_CHEATSHEET.md)
+for the shared Wolfram behaviors and stand-alone server setup.
 
-## Upstream grammar
-
-Upstream repository:
-
-- <https://github.com/LumaKernel/tree-sitter-wolfram>
-
-Local inspection clone used during debugging:
-
-- `/tmp/tree-sitter-wolfram-inspect`
-
-Important files there:
-
-- `/tmp/tree-sitter-wolfram-inspect/grammar.js`
-- `/tmp/tree-sitter-wolfram-inspect/src/node-types.json`
-- `/tmp/tree-sitter-wolfram-inspect/src/parser.c`
-- `/tmp/tree-sitter-wolfram-inspect/src/scanner.c`
-- `/tmp/tree-sitter-wolfram-inspect/queries/highlights.scm`
-
-`grammar.js` is the real source of truth. `src/parser.c` is generated from it.
-
-## Current dotfiles integration
-
-Main Neovim config:
-
-- [config/nvim/init.lua](init.lua)
-
-Local Wolfram queries:
-
-- [config/nvim/queries/wolfram/highlights.scm](queries/wolfram/highlights.scm)
-- [config/nvim/queries/wolfram/folds.scm](queries/wolfram/folds.scm)
-- [config/nvim/queries/wolfram/textobjects.scm](queries/wolfram/textobjects.scm)
-
-Relevant behavior currently configured:
-
-- `mma` filetype is registered to Tree-sitter language `wolfram`
-- Wolfram parser is installed manually through `nvim-treesitter`
-- Wolfram highlighting uses Tree-sitter
-- Wolfram folding uses `foldmethod=indent`
-- non-Wolfram languages still use Tree-sitter folding
-
-## Why Tree-sitter folding was disabled for Wolfram
-
-On real Wolfram code, the grammar misparsed some multiline definitions and bracket-heavy expressions. A representative failing pattern was:
-
-- definitions using `:=`
-- nested `RightComposition[...]`
-- pattern constructs like `m:(_List | _SparseArray)`
-- indexed forms like `#[[1]]`
-
-Because the parse tree ended too early, Tree-sitter folds and Tree-sitter-based definition textobjects also became inaccurate.
-
-So the current setup is:
-
-- Tree-sitter for Wolfram highlighting
-- indent-based folding for Wolfram
-
-## Health / feature expectations
-
-For Wolfram, `:checkhealth nvim-treesitter` currently meaningfully supports only:
-
-- `H` for highlights
-
-The upstream grammar does not currently provide:
-
-- `folds.scm`
-- `locals.scm`
-- `indents.scm`
-- `injections.scm`
-
-So lack of `F/L/I/J` from upstream is expected unless we add and maintain those queries ourselves.
-
-## What was needed to make this work
-
-Notable integration/debugging points:
-
-- current machine Neovim is `0.11.5`
-- `nvim-treesitter` had to be pinned to `master`, not `main`, because newer `main` requires Neovim `0.12+`
-- custom parser install had to include both:
-  - `src/parser.c`
-  - `src/scanner.c`
-- old `nvim-treesitter` installer had to be patched around obsolete `tree-sitter generate --no-bindings`
-- Tree-sitter CLI had to be installed separately
-- local highlight query had to be vendored into the repo for Wolfram
-
-## Difficulty estimate for improving the grammar
-
-Reasonable estimate:
-
-- query-only improvements: easy
-- fixing one concrete grammar bug at a time: moderate
-- making the grammar broadly robust for real Wolfram code: hard, ongoing project
-
-The main work would happen in:
-
-- `grammar.js`
-
-not in Neovim config.
-
-## Recommended workflow for a dedicated follow-up chat
-
-The right way to improve this is incrementally:
-
-1. pick one failing Wolfram snippet from real code
-2. inspect how the parser currently parses it
-3. patch `grammar.js`
-4. regenerate the parser
-5. retest in Neovim
-6. only then refine queries such as folds/textobjects/highlights
-
-This is much better than trying to redesign the whole grammar in one pass.
-
-## Good next targets
-
-If continuing this work, the highest-value next targets are:
-
-1. make top-level `Set` / `SetDelayed` definitions parse correctly across multiline bodies
-2. improve handling of pattern-heavy function heads
-3. improve handling of nested pure functions and indexed expressions
-4. revisit Tree-sitter-based Wolfram folds only after parse-tree quality improves
+The earlier [LumaKernel experiment](../../old/vim/wolfram-treesitter-lumakernel/)
+records the multiline parsing problems that prompted the change.

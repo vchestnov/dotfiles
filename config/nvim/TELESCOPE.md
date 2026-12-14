@@ -16,6 +16,8 @@ Core search:
 Navigation / lookup:
 
 - `<leader><leader>` : buffers
+- `<leader>bb` finds buffers and `<leader>bd` opens multi-select buffer deletion
+- `:RGW` picks a project word and seeds live grep
 - `<leader>sh` : help tags
 - `<leader>sk` : keymaps
 - `<leader>sc` : commands

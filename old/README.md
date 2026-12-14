@@ -17,6 +17,8 @@ replace configuration if run; use the current entry points linked below.
 | [suckless/patches/](suckless/patches/) | Historical dwm, dmenu, and slock patches, including earlier dwm variants | Maintained source repositories and [config/suckless.lock](../config/suckless.lock) |
 | [research/CLI_CHEATSHEET_ENGINES.md](research/CLI_CHEATSHEET_ENGINES.md) | Earlier comparison of terminal cheatsheet tools | [Current cheatsheet usage](../cheatsheets/README.md) |
 | [vim/vim-lsp-cleaned/](vim/vim-lsp-cleaned/) | Earlier Vim configuration snapshot, formerly in `garage/` | [vimrc](../vimrc) and [vim/config/](../vim/config/) |
+| [vim/tex_cached_folds.vim](vim/tex_cached_folds.vim) | Earlier LaTeX fold cache that ran alongside the main TeX ftplugin | [Shared LaTeX folds](../vim/after/ftplugin/tex.vim) |
+| [vim/wolfram-treesitter-lumakernel/](vim/wolfram-treesitter-lumakernel/) | LumaKernel-era Wolfram queries and parser debugging notes | [Wolfram Research parser integration](../config/nvim/WOLFRAM_TREESITTER_NOTES.md) |
 
 The historical patches and source snapshots retain their original contents,
 including edits that had not yet been committed when they were archived. The

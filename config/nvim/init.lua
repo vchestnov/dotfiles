@@ -93,6 +93,21 @@ vim.g.maplocalleader = ' '
 -- Set to true if you have a Nerd Font installed and selected in the terminal
 vim.g.have_nerd_font = false
 
+local config_file = vim.uv.fs_realpath(debug.getinfo(1, 'S').source:sub(2))
+local shared_vim = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(config_file))) .. '/vim'
+vim.opt.runtimepath:prepend(shared_vim)
+vim.opt.runtimepath:append(shared_vim .. '/after')
+for _, name in ipairs { 'clipboard', 'editing', 'buffers', 'completion/cmdline', 'wolfram' } do
+  vim.cmd.source(shared_vim .. '/config/' .. name .. '.vim')
+end
+
+vim.g.DiffUnit = vim.g.DiffUnit or 'Char'
+vim.g.DiffColors = vim.g.DiffColors or 0
+vim.g.python_indent = vim.tbl_extend('force', vim.g.python_indent or {}, {
+  open_paren = 'shiftwidth()',
+  closed_paren_align_last_line = false,
+})
+
 -- [[ Setting options ]]
 -- See `:help vim.o`
 -- NOTE: You can change these options as you wish!
@@ -102,7 +117,13 @@ vim.g.have_nerd_font = false
 vim.o.number = true
 -- You can also add relative line numbers, to help with jumping.
 --  Experiment for yourself to see if you like it!
--- vim.o.relativenumber = true
+vim.o.relativenumber = true
+vim.o.wrap = false
+vim.o.textwidth = 79
+vim.o.copyindent = true
+vim.o.showmatch = true
+vim.opt.formatoptions:append { 'c', 't' }
+vim.o.completeopt = 'menuone,noselect'
 
 -- Enable mouse mode, can be useful for resizing splits for example!
 vim.o.mouse = 'a'
@@ -253,25 +274,16 @@ vim.filetype.add {
   extension = {
     m = 'mma',
     wl = 'mma',
+    wls = 'mma',
+    wlt = 'mma',
+    mt = 'mma',
+    frm = 'form',
+    prc = 'form',
+    rr = 'asir',
+    sing = 'cpp',
+    tex = 'tex',
   },
 }
-
-vim.api.nvim_create_autocmd('FileType', {
-  pattern = 'mma',
-  group = vim.api.nvim_create_augroup('dotfiles-wolfram-filetype', { clear = true }),
-  callback = function(event)
-    vim.bo[event.buf].commentstring = '(*%s*)'
-    -- The current Wolfram tree-sitter grammar is good enough for highlighting,
-    -- but some real-world definitions still parse with errors and produce broken folds.
-    -- Use indentation-based folding for mma buffers until the grammar improves.
-    vim.wo.foldmethod = 'indent'
-    vim.wo.foldexpr = '0'
-    vim.keymap.set('n', '<leader>wd', '<cmd>WolframGotoDefinition<CR>', {
-      buffer = event.buf,
-      desc = 'Wolfram: goto definition',
-    })
-  end,
-})
 
 -- [[ REPL helpers ]]
 
@@ -281,36 +293,6 @@ local function ensure_slime_defaults()
   vim.g.slime_menu_config = 0
   vim.g.slime_paste_file = '/tmp/.slime_paste'
   vim.g.slime_python_ipython = 1
-  vim.g.slime_mma_paste_index = vim.g.slime_mma_paste_index or 0
-  vim.g.slime_asir_paste_index = vim.g.slime_asir_paste_index or 0
-end
-
-local function define_repl_escape_functions()
-  vim.cmd([[
-    function! _EscapeText_mma(text) abort
-      let text = substitute(a:text, "\n*$", "", "")
-      if count(text, "\n") >= 2
-        let file = printf("/tmp/.slime.mma.%c.m", 97 + g:slime_mma_paste_index)
-        let g:slime_mma_paste_index = (g:slime_mma_paste_index + 1) % 26
-        call writefile(split(a:text, "\n"), file, "b")
-        return ["Get[\"" . file . "\"]\n"]
-      else
-        return [text . "\n"]
-      endif
-    endfunction
-
-    function! _EscapeText_asir(text) abort
-      let text = substitute(a:text, "\n*$", "", "")
-      if count(text, "\n") >= 2
-        let file = printf("/tmp/.slime.asir.%c.rr", 97 + g:slime_asir_paste_index)
-        let g:slime_asir_paste_index = (g:slime_asir_paste_index + 1) % 26
-        call writefile(add(split(a:text, "\n"), "end$"), file, "b")
-        return ["load(\"" . file . "\");\n"]
-      else
-        return [text . "\n"]
-      endif
-    endfunction
-  ]])
 end
 
 local function make_repl_name(command)
@@ -387,15 +369,9 @@ local function configure_repl_terminal_window(terminal_window)
   vim.wo[terminal_window].cursorline = false
 end
 
-local function open_repl(layout, args)
-  local argv = vim.deepcopy(args)
-  local size
-
-  if #argv > 0 and tonumber(argv[1]) then
-    size = tonumber(table.remove(argv, 1))
-  end
-
-  local command = table.concat(argv, ' ')
+local function open_repl(layout, command)
+  local size = tonumber(command:match('^(%d+)%s'))
+  if size and size > 0 then command = command:gsub('^%d+%s+', '', 1) end
   if command == '' then
     vim.notify('Usage: :ReplV [size] {command} or :ReplH [size] {command}', vim.log.levels.ERROR)
     return
@@ -413,7 +389,7 @@ local function open_repl(layout, args)
 
   vim.cmd('enew')
   local terminal_buf = vim.api.nvim_get_current_buf()
-  vim.fn.termopen(command)
+  vim.fn.jobstart(command, { term = true })
 
   local terminal_window = vim.api.nvim_get_current_win()
   configure_repl_terminal_buffer(terminal_buf, command)
@@ -432,342 +408,19 @@ local function open_repl(layout, args)
 end
 
 ensure_slime_defaults()
-define_repl_escape_functions()
+vim.cmd.source(shared_vim .. '/config/slime-escape.vim')
 
-vim.api.nvim_create_user_command('Repl', function(command_opts)
-  open_repl('vertical', command_opts.fargs)
-end, { nargs = '+' })
-
-vim.api.nvim_create_user_command('ReplV', function(command_opts)
-  open_repl('vertical', command_opts.fargs)
-end, { nargs = '+' })
-
-vim.api.nvim_create_user_command('ReplH', function(command_opts)
-  open_repl('horizontal', command_opts.fargs)
-end, { nargs = '+' })
-
--- [[ Wolfram helpers ]]
-
-vim.g.wolfram_definition_search_paths = vim.g.wolfram_definition_search_paths or { '~/.local/share/Wolfram/ApplicationData/Applications' }
-vim.g.wolfram_definition_query_runtime_path = vim.g.wolfram_definition_query_runtime_path
-if vim.g.wolfram_definition_query_runtime_path == nil then vim.g.wolfram_definition_query_runtime_path = 1 end
-vim.g.wolfram_definition_path_exclude_patterns = vim.g.wolfram_definition_path_exclude_patterns
-  or {
-    '/Documentation/',
-    '/SystemFiles/Data/',
-    '/SystemFiles/Links/',
-  }
-
-local wolfram_runtime_paths_cache = nil
-local wolfram_completion_symbols_cache = {}
-
-local function wolfram_cache_dir()
-  local cache_dir = vim.fs.joinpath(vim.fn.stdpath 'cache', 'wolfram')
-  vim.fn.mkdir(cache_dir, 'p')
-  return cache_dir
-end
-
-local function wolfram_runtime_paths_cache_file()
-  return vim.fs.joinpath(wolfram_cache_dir(), 'runtime-paths.txt')
-end
-
-local function wolfram_symbols_cache_key(paths)
-  local hash = 5381
-  local joined = table.concat(paths, '\n')
-  for i = 1, #joined do
-    hash = (hash * 33 + joined:byte(i)) % 2147483647
-  end
-  return string.format('%08x', hash)
-end
-
-local function wolfram_symbols_cache_file(paths)
-  return vim.fs.joinpath(wolfram_cache_dir(), 'symbols-' .. wolfram_symbols_cache_key(paths) .. '.txt')
-end
-
-local function wolfram_path_query_code()
-  return table.concat({
-    'userInit = FileNameJoin[{$UserBaseDirectory, "Kernel", "init.m"}]',
-    'If[FileExistsQ[userInit], Get[userInit]]',
-    'WriteString[$Output, "__WOLFRAM_PATH_BEGIN__\\n"]',
-    'Scan[If[StringQ[#], WriteString[$Output, # <> "\\n"]] &, $Path]',
-    'WriteString[$Output, "__WOLFRAM_PATH_END__\\n"]',
-    'Exit[]',
-  }, '; ')
-end
-
-local function wolfram_path_relevant(path)
-  local expanded = vim.fn.fnamemodify(path, ':p')
-  local home = vim.fn.fnamemodify(vim.env.HOME, ':p')
-
-  if expanded == home then return false end
-
-  for _, pattern in ipairs(vim.g.wolfram_definition_path_exclude_patterns or {}) do
-    if expanded:find(pattern) then return false end
-  end
-
-  return true
-end
-
-local function wolfram_path_rank(path)
-  local expanded = vim.fn.fnamemodify(path, ':p')
-  local home = vim.env.HOME
-  local prefixes = {
-    { 10, vim.fn.fnamemodify(home .. '/dev/', ':p') },
-    { 10, vim.fn.fnamemodify(home .. '/soft/', ':p') },
-    { 20, vim.fn.fnamemodify(home .. '/.Wolfram/Applications/', ':p') },
-    { 20, vim.fn.fnamemodify(home .. '/.local/share/Wolfram/ApplicationData/Applications/', ':p') },
-    { 30, vim.fn.fnamemodify(home .. '/.Wolfram/Autoload/', ':p') },
-    { 40, vim.fn.fnamemodify(home .. '/.Wolfram/Kernel/', ':p') },
-  }
-
-  for _, item in ipairs(prefixes) do
-    if expanded:sub(1, #item[2]) == item[2] then return item[1] end
-  end
-  if expanded:find '/AddOns/%f[^/](Applications|Packages|Autoload|ExtraPackages)/' then return 50 end
-  if expanded:find '/SystemFiles/%f[^/](Kernel/Packages|Autoload)/' then return 60 end
-  return 90
-end
-
-local function curate_wolfram_runtime_paths(paths)
-  local curated = {}
-  local seen = {}
-
-  for _, path in ipairs(paths) do
-    local expanded = vim.fn.fnamemodify(vim.fn.expand(path), ':p')
-    if vim.fn.isdirectory(expanded) == 1 and wolfram_path_relevant(expanded) and not seen[expanded] then
-      seen[expanded] = true
-      table.insert(curated, expanded)
-    end
-  end
-
-  table.sort(curated, function(left, right)
-    local left_rank = wolfram_path_rank(left)
-    local right_rank = wolfram_path_rank(right)
-    if left_rank == right_rank then return left < right end
-    return left_rank < right_rank
-  end)
-
-  return curated
-end
-
-local function wolfram_kernel_command(run_expr)
-  local candidates = {
-    { 'WolframKernel', '-noprompt', '-nopaclet', '-nostartuppaclets', '-noicon', '-run', run_expr },
-    { 'wolfram', '-noprompt', '-nopaclet', '-nostartuppaclets', '-noicon', '-run', run_expr },
-    { 'wolframscript', '-code', run_expr },
-    { 'math', '-noprompt', '-run', run_expr },
-  }
-
-  for _, cmd in ipairs(candidates) do
-    if vim.fn.executable(cmd[1]) == 1 then return cmd end
-  end
-
-  return nil
-end
-
-local function wolfram_runtime_paths()
-  if wolfram_runtime_paths_cache then return vim.deepcopy(wolfram_runtime_paths_cache) end
-
-  local cache_file = wolfram_runtime_paths_cache_file()
-  if vim.fn.filereadable(cache_file) == 1 then
-    local paths = curate_wolfram_runtime_paths(vim.fn.readfile(cache_file))
-    vim.fn.writefile(paths, cache_file)
-    wolfram_runtime_paths_cache = paths
-    return vim.deepcopy(paths)
-  end
-
-  if tonumber(vim.g.wolfram_definition_query_runtime_path or 0) == 0 then return {} end
-
-  local cmd = wolfram_kernel_command(wolfram_path_query_code())
-  if not cmd then
-    wolfram_runtime_paths_cache = {}
-    return {}
-  end
-
-  local output = vim.fn.systemlist(cmd)
-  if vim.v.shell_error ~= 0 then
-    wolfram_runtime_paths_cache = {}
-    return {}
-  end
-
-  local start_idx = vim.fn.index(output, '__WOLFRAM_PATH_BEGIN__')
-  local end_idx = vim.fn.index(output, '__WOLFRAM_PATH_END__')
-  local raw_paths = {}
-  if start_idx >= 0 and end_idx > start_idx then raw_paths = vim.list_slice(output, start_idx + 2, end_idx) end
-
-  local paths = curate_wolfram_runtime_paths(raw_paths)
-  vim.fn.writefile(paths, cache_file)
-  wolfram_runtime_paths_cache = paths
-  return vim.deepcopy(paths)
-end
-
-local function wolfram_search_paths(bufnr)
-  local paths = {}
-  local seen = {}
-  local filename = vim.api.nvim_buf_get_name(bufnr)
-  local root = vim.fs.root(bufnr, { '.git' })
-
-  local function add_path(path)
-    if not path or path == '' then return end
-    local expanded = vim.fn.fnamemodify(vim.fn.expand(path), ':p')
-    if vim.fn.isdirectory(expanded) == 1 and not seen[expanded] then
-      seen[expanded] = true
-      table.insert(paths, expanded)
-    end
-  end
-
-  add_path(root or (filename ~= '' and vim.fs.dirname(filename) or nil))
-
-  for _, path in ipairs(wolfram_runtime_paths()) do
-    add_path(path)
-  end
-  for _, path in ipairs(vim.g.wolfram_definition_search_paths or {}) do
-    add_path(path)
-  end
-
-  return paths
-end
-
-local function wolfram_extract_definition_symbol(line)
-  return line:match '^%s*([A-Za-z$`][A-Za-z0-9$`]*)'
-end
-
-local function wolfram_add_completion_symbol(symbols, symbol)
-  if not symbol or symbol == '' then return end
-  symbols[symbol] = true
-
-  local tail = symbol:match '.*`(.*)$'
-  if tail and tail ~= '' then symbols[tail] = true end
-end
-
-local function wolfram_build_completion_symbols(paths)
-  if #paths == 0 or vim.fn.executable 'rg' ~= 1 then return {} end
-
-  local cmd = {
-    'rg',
-    '--no-filename',
-    '--no-heading',
-    '--color=never',
-    '--glob',
-    '*.m',
-    '--glob',
-    '*.wl',
-    '^\\s*[A-Za-z$`][A-Za-z0-9$`]*(\\s*::usage\\s*=|\\s*\\[.*\\]\\s*(:=|=)|\\s*(:=|=))',
-  }
-  vim.list_extend(cmd, paths)
-
-  local lines = vim.fn.systemlist(cmd)
-  if vim.v.shell_error ~= 0 then return {} end
-
-  local symbols = {}
-  for _, line in ipairs(lines) do
-    wolfram_add_completion_symbol(symbols, wolfram_extract_definition_symbol(line))
-  end
-
-  return vim.fn.sort(vim.tbl_keys(symbols))
-end
-
-local function wolfram_completion_symbols(bufnr)
-  local paths = wolfram_search_paths(bufnr)
-  local cache_key = wolfram_symbols_cache_key(paths)
-  local cache_file = wolfram_symbols_cache_file(paths)
-
-  if wolfram_completion_symbols_cache[cache_key] then return vim.deepcopy(wolfram_completion_symbols_cache[cache_key]) end
-
-  if vim.fn.filereadable(cache_file) == 1 then
-    local symbols = vim.fn.readfile(cache_file)
-    wolfram_completion_symbols_cache[cache_key] = symbols
-    return vim.deepcopy(symbols)
-  end
-
-  local symbols = wolfram_build_completion_symbols(paths)
-  if #symbols > 0 then vim.fn.writefile(symbols, cache_file) end
-  wolfram_completion_symbols_cache[cache_key] = symbols
-  return vim.deepcopy(symbols)
-end
-
-local function wolfram_clear_completion_symbols()
-  wolfram_completion_symbols_cache = {}
-  local cache_dir = wolfram_cache_dir()
-  for _, cache_file in ipairs(vim.fn.glob(cache_dir .. '/symbols-*.txt', false, true)) do
-    vim.fn.delete(cache_file)
-  end
-end
-
-local function wolfram_refresh_paths()
-  wolfram_runtime_paths_cache = nil
-  local cache_file = wolfram_runtime_paths_cache_file()
-  if vim.fn.filereadable(cache_file) == 1 then vim.fn.delete(cache_file) end
-  wolfram_clear_completion_symbols()
-
-  local paths = wolfram_runtime_paths()
-  vim.notify(('Refreshed Wolfram $Path cache (%d entries) and cleared symbol cache'):format(#paths), vim.log.levels.INFO)
-end
-
-local function wolfram_refresh_symbols()
-  wolfram_clear_completion_symbols()
-  local symbols = wolfram_completion_symbols(vim.api.nvim_get_current_buf())
-  vim.notify(('Refreshed Wolfram symbol cache (%d entries)'):format(#symbols), vim.log.levels.INFO)
-end
-
-local function wolfram_goto_definition()
-  if vim.fn.executable 'rg' ~= 1 then
-    vim.notify('ripgrep is required for WolframGotoDefinition.', vim.log.levels.ERROR)
-    return
-  end
-
-  local symbol = vim.fn.expand '<cword>'
-  if symbol == '' then
-    vim.notify('No Wolfram symbol under cursor.', vim.log.levels.ERROR)
-    return
-  end
-
-  local paths = wolfram_search_paths(vim.api.nvim_get_current_buf())
-  if #paths == 0 then
-    vim.notify('No Wolfram definition search paths are configured.', vim.log.levels.ERROR)
-    return
-  end
-
-  local pattern = '^\\s*'
-    .. vim.fn.escape(symbol, [[\.^$~[]*+?()|{}]])
-    .. '(\\s*::usage\\s*=|\\s*\\[.*\\]\\s*(:=|=)|\\s*(:=|=))'
-  local cmd = {
-    'rg',
-    '--column',
-    '--line-number',
-    '--no-heading',
-    '--smart-case',
-    '--color=never',
-    '--glob',
-    '*.m',
-    '--glob',
-    '*.wl',
-    pattern,
-  }
-  vim.list_extend(cmd, paths)
-
-  local matches = vim.fn.systemlist(cmd)
-  if vim.v.shell_error ~= 0 or vim.tbl_isempty(matches) then
-    vim.notify('No Wolfram definition found for ' .. symbol, vim.log.levels.INFO)
-    return
-  end
-
-  vim.fn.setqflist({}, 'r', {
-    title = 'Wolfram definitions for ' .. symbol,
-    lines = matches,
-    efm = '%f:%l:%c:%m',
+for name, layout in pairs { Repl = 'vertical', ReplV = 'vertical', ReplH = 'horizontal' } do
+  vim.api.nvim_create_user_command(name, function(opts) open_repl(layout, opts.args) end, {
+    nargs = '*',
+    complete = function(lead, line, cursor)
+      local args = line:sub(1, cursor):gsub('^%s*%S+%s+', '')
+      if args:match('^%d+$') then return {} end
+      args = args:gsub('^%d+%s+', '')
+      return vim.tbl_map(vim.fn.fnameescape, vim.fn.getcompletion('!' .. args, 'cmdline', true))
+    end,
   })
-
-  if #matches == 1 then
-    vim.cmd.cfirst()
-  else
-    vim.cmd.copen()
-  end
 end
-
-vim.api.nvim_create_user_command('WolframGotoDefinition', wolfram_goto_definition, {})
-vim.api.nvim_create_user_command('WolframRefreshPaths', wolfram_refresh_paths, {})
-vim.api.nvim_create_user_command('WolframRefreshSymbols', wolfram_refresh_symbols, {})
 
 -- [[ Install `lazy.nvim` plugin manager ]]
 --    See `:help lazy.nvim.txt` or https://github.com/folke/lazy.nvim for more info
@@ -804,7 +457,7 @@ end
 -- NOTE: Here is where you install your plugins.
 require('lazy').setup({
   -- NOTE: Plugins can be added via a link or github org/name. To run setup automatically, use `opts = {}`
-  { 'NMAC427/guess-indent.nvim', opts = {} },
+  { 'NMAC427/guess-indent.nvim', opts = { filetype_exclude = { 'netrw', 'tutor', 'mma' } } },
 
   {
     'jpalardy/vim-slime',
@@ -852,11 +505,37 @@ require('lazy').setup({
         topdelete = { text = '^' }, ---@diagnostic disable-line: missing-fields
         changedelete = { text = '~' }, ---@diagnostic disable-line: missing-fields
       },
+      on_attach = function(buf)
+        local gs = require 'gitsigns'
+        local function map(mode, key, action, desc)
+          vim.keymap.set(mode, key, action, { buffer = buf, desc = desc })
+        end
+        for key, direction in pairs { [']c'] = 'next', ['[c'] = 'prev' } do
+          map('n', key, function()
+            if vim.wo.diff then vim.cmd.normal { key, bang = true } else gs.nav_hunk(direction) end
+          end, 'Git ' .. direction .. ' hunk')
+        end
+        map('n', '<leader>hp', gs.preview_hunk, 'Git preview hunk')
+        map('n', '<leader>hb', gs.blame_line, 'Git blame line')
+        map('n', '<leader>hs', gs.stage_hunk, 'Git stage hunk')
+        map('x', '<leader>hs', function() gs.stage_hunk { vim.fn.line '.', vim.fn.line 'v' } end, 'Git stage selection')
+        map({ 'o', 'x' }, 'ih', gs.select_hunk, 'Git hunk')
+      end,
     },
   },
 
   {
     'tpope/vim-fugitive',
+  },
+
+  {
+    'nvim-neo-tree/neo-tree.nvim',
+    branch = 'v3.x',
+    commit = '1a14083046d96e88e361d1da00761c40d45012f3',
+    dependencies = { 'nvim-lua/plenary.nvim', { 'MunifTanjim/nui.nvim', commit = '10fc361835c856ba4233ef5ea135b919bf3dce97' } },
+    cmd = 'Neotree',
+    keys = { { '\\', '<Cmd>Neotree reveal<CR>', desc = 'Reveal file in tree' } },
+    opts = { close_if_last_window = true, filesystem = { window = { mappings = { ['\\'] = 'close_window' } } } },
   },
 
   -- NOTE: Plugins can also be configured to run Lua code when they are loaded.
@@ -922,8 +601,11 @@ require('lazy').setup({
         { '<leader>t', group = '[T]oggle' },
         { '<leader>h', group = 'Git [H]unk', mode = { 'n', 'v' } }, -- Enable gitsigns recommended keymaps first
         { 'gr', group = 'LSP Actions', mode = { 'n' } },
+        { '<leader>b', group = 'Buffers' },
+        { '<leader>w', group = 'Wolfram' },
       },
     },
+    keys = { { '<leader>?', '<Cmd>WhichKey<CR>', desc = 'Show keymaps' } },
   },
 
   -- NOTE: Plugins can specify dependencies.
@@ -946,6 +628,7 @@ require('lazy').setup({
     -- instead of just disabling it here, to keep your config clean.
     enabled = true,
     event = 'VimEnter',
+    cmd = { 'Telescope', 'BDelete', 'RGW' },
     dependencies = {
       'nvim-lua/plenary.nvim',
       { -- If encountering errors, see telescope-fzf-native README for installation instructions
@@ -1012,6 +695,12 @@ require('lazy').setup({
 
       -- See `:help telescope.builtin`
       local builtin = require 'telescope.builtin'
+      local pickers = require 'dotfiles.pickers'
+      vim.api.nvim_create_user_command('BDelete', pickers.delete_buffers, {})
+      vim.api.nvim_create_user_command('RGW', pickers.project_words, {})
+      vim.keymap.set('n', '<leader>bb', builtin.buffers, { desc = 'Find existing buffers' })
+      vim.keymap.set('n', '<leader>bd', pickers.delete_buffers, { desc = 'Delete selected buffers' })
+      vim.keymap.set({ 'n', 'x' }, '<leader>rg', pickers.grep_word, { desc = 'Live grep from selection' })
       vim.keymap.set('n', '<leader>sh', builtin.help_tags, { desc = '[S]earch [H]elp' })
       vim.keymap.set('n', '<leader>sk', builtin.keymaps, { desc = '[S]earch [K]eymaps' })
       vim.keymap.set('n', '<leader>sf', builtin.find_files, { desc = '[S]earch [F]iles' })
@@ -1093,16 +782,13 @@ require('lazy').setup({
     dependencies = {
       -- Automatically install LSPs and related tools to stdpath for Neovim
       -- Mason must be loaded before its dependents so we need to set it up here.
-      -- NOTE: `opts = {}` is the same as calling `require('mason').setup({})`
       {
         'mason-org/mason.nvim',
         ---@module 'mason.settings'
         ---@type MasonSettings
         ---@diagnostic disable-next-line: missing-fields
-        opts = {},
+        opts = { PATH = 'append' },
       },
-      -- Maps LSP server names between nvim-lspconfig and Mason package names.
-      'mason-org/mason-lspconfig.nvim',
       'WhoIsSethDaniel/mason-tool-installer.nvim',
 
       -- Useful status updates for LSP.
@@ -1162,6 +848,15 @@ require('lazy').setup({
           -- WARN: This is not Goto Definition, this is Goto Declaration.
           --  For example, in C this would take you to the header.
           map('grD', vim.lsp.buf.declaration, '[G]oto [D]eclaration')
+          local picker = require 'telescope.builtin'
+          map('gd', picker.lsp_definitions, 'Definitions')
+          map('gD', vim.lsp.buf.declaration, 'Declaration')
+          map('gi', picker.lsp_implementations, 'Implementations')
+          map('gr', picker.lsp_references, 'References')
+          map('<leader>rn', vim.lsp.buf.rename, 'Rename')
+          map('<leader>ca', vim.lsp.buf.code_action, 'Code action', { 'n', 'x' })
+          map('<leader>ds', picker.lsp_document_symbols, 'Document symbols')
+          map('<leader>ws', picker.lsp_dynamic_workspace_symbols, 'Workspace symbols')
 
           -- The following two autocommands are used to highlight references of the
           -- word under your cursor when your cursor rests there for a little while.
@@ -1169,7 +864,7 @@ require('lazy').setup({
           --
           -- When you move your cursor, the highlights will be cleared (the second autocommand).
           local client = vim.lsp.get_client_by_id(event.data.client_id)
-          if client and client:supports_method('textDocument/documentHighlight', event.buf) then
+          if vim.g.dotfiles_lsp_document_highlight == 1 and client and client:supports_method('textDocument/documentHighlight', event.buf) then
             local highlight_augroup = vim.api.nvim_create_augroup('kickstart-lsp-highlight', { clear = false })
             vim.api.nvim_create_autocmd({ 'CursorHold', 'CursorHoldI' }, {
               buffer = event.buf,
@@ -1210,8 +905,8 @@ require('lazy').setup({
         clangd = {
           cmd = {
             'clangd',
-            '--background-index',
-            '--clang-tidy',
+            vim.g.dotfiles_clangd_background_index == 1 and '--background-index' or '--background-index=false',
+            vim.g.dotfiles_clangd_tidy == 1 and '--clang-tidy' or '--clang-tidy=false',
             '--query-driver=/usr/bin/c++,/usr/bin/g++',
           },
         },
@@ -1259,6 +954,7 @@ require('lazy').setup({
             return vim.lsp.rpc.start({ wolfram_lsp }, dispatchers, { cwd = (config or {}).root_dir or vim.fn.getcwd() })
           end,
           filetypes = { 'mma' },
+          init_options = { semanticTokens = false },
           root_dir = function(bufnr, on_dir)
             local root = vim.fs.root(bufnr, { 'PacletInfo.wl', '.git' })
             local filename = vim.api.nvim_buf_get_name(bufnr)
@@ -1313,26 +1009,46 @@ require('lazy').setup({
       --    :Mason
       --
       -- You can press `g?` for help in this menu.
-      local manual_servers = {
-        wolfram_lsp = true,
-        clangd = vim.fn.executable 'clangd' == 1,
-        pylsp = vim.fn.executable 'pylsp' == 1,
-        julials = vim.fn.executable 'julia-lsp' == 1,
+      local tools = {
+        clangd = 'clangd',
+        pylsp = 'python-lsp-server',
+        ['julia-lsp'] = 'julia-lsp',
+        ['lua-language-server'] = 'lua-language-server',
+        stylua = 'stylua',
       }
       local ensure_installed = {}
-      for name, _ in pairs(servers or {}) do
-        if not manual_servers[name] then table.insert(ensure_installed, name) end
+      for executable, package in pairs(tools) do
+        if vim.fn.executable(executable) == 0 then table.insert(ensure_installed, package) end
       end
-      vim.list_extend(ensure_installed, {
-        'stylua', -- Formatter, not a language server.
-      })
 
-      require('mason-tool-installer').setup { ensure_installed = ensure_installed }
+      require('mason-tool-installer').setup { ensure_installed = ensure_installed, run_on_start = #ensure_installed > 0 }
 
       for name, server in pairs(servers) do
+        server.capabilities = require('blink.cmp').get_lsp_capabilities(server.capabilities)
         vim.lsp.config(name, server)
-        vim.lsp.enable(name)
       end
+
+      local enabled = false
+      local function enable_servers(enable)
+        for name in pairs(servers) do
+          if not enable or name ~= 'wolfram_lsp'
+            or (vim.g.dotfiles_disable_wolfram_lsp ~= 1
+              and (vim.fn.executable 'wolfram-lsp' == 1 or vim.fn.executable(vim.fn.expand '~/.local/bin/wolfram-lsp') == 1))
+          then
+            vim.lsp.enable(name, enable)
+          end
+        end
+        enabled = enable
+      end
+      vim.api.nvim_create_user_command('LspOn', function() enable_servers(true) end, {})
+      for _, name in ipairs { 'LspOff', 'LspHardOff' } do
+        vim.api.nvim_create_user_command(name, function() enable_servers(false) end, {})
+      end
+      vim.api.nvim_create_user_command('LspToggle', function() enable_servers(not enabled) end, {})
+      vim.api.nvim_create_user_command('LspToggleDiagnostics', function()
+        vim.diagnostic.enable(not vim.diagnostic.is_enabled())
+      end, {})
+      if vim.g.dotfiles_lsp_auto_enable == 1 then enable_servers(true) end
     end,
   },
 
@@ -1524,66 +1240,34 @@ require('lazy').setup({
     ---@module 'blink.cmp'
     ---@type blink.cmp.Config
     opts = {
-      keymap = {
-        -- 'default' (recommended) for mappings similar to built-in completions
-        --   <c-y> to accept ([y]es) the completion.
-        --    This will auto-import if your LSP supports it.
-        --    This will expand snippets if the LSP sent a snippet.
-        -- 'super-tab' for tab to accept
-        -- 'enter' for enter to accept
-        -- 'none' for no mappings
-        --
-        -- For an understanding of why the 'default' preset is recommended,
-        -- you will need to read `:help ins-completion`
-        --
-        -- No, but seriously. Please read `:help ins-completion`, it is really good!
-        --
-        -- All presets have the following mappings:
-        -- <tab>/<s-tab>: move to right/left of your snippet expansion
-        -- <c-space>: Open menu or open docs if already open
-        -- <c-n>/<c-p> or <up>/<down>: Select next/previous item
-        -- <c-e>: Hide menu
-        -- <c-k>: Toggle signature help
-        --
-        -- See :h blink-cmp-config-keymap for defining your own keymap
-        preset = 'default',
-        ['<Tab>'] = {
-          function(cmp) return cmp.select_and_accept() end,
-          'snippet_forward',
-          'fallback',
-        },
-
-        -- For more advanced Luasnip keymaps (e.g. selecting choice nodes, expansion) see:
-        --    https://github.com/L3MON4D3/LuaSnip?tab=readme-ov-file#keymaps
-      },
-
-      appearance = {
-        -- 'mono' (default) for 'Nerd Font Mono' or 'normal' for 'Nerd Font'
-        -- Adjusts spacing to ensure icons are aligned
-        nerd_font_variant = 'mono',
-      },
-
+      keymap = require('dotfiles.completion').keymap,
+      appearance = { nerd_font_variant = 'mono' },
       completion = {
-        -- By default, you may press `<c-space>` to show the documentation.
-        -- Optionally, set `auto_show = true` to show the documentation after a delay.
-        documentation = { auto_show = false, auto_show_delay_ms = 500 },
+        trigger = { show_on_keyword = false, show_on_trigger_character = false },
+        list = { selection = { preselect = false, auto_insert = false } },
+        menu = { draw = { columns = { { 'label', 'label_description', gap = 1 }, { 'kind' } } } },
+        documentation = { auto_show = false },
       },
-
+      cmdline = { enabled = false },
       sources = {
-        default = { 'lsp', 'path', 'snippets' },
+        default = { 'lsp', 'path', 'snippets', 'buffer' },
+        per_filetype = {
+          mma = function()
+            local sources = { 'lsp', 'path', 'snippets', 'buffer' }
+            if vim.g.dotfiles_wolfram_completion_enabled ~= 0 then
+              table.insert(sources, 1, 'wolfram')
+            end
+            return sources
+          end,
+        },
+        providers = {
+          lsp = { fallbacks = {} },
+          path = { fallbacks = {} },
+          wolfram = { name = 'Wolfram', module = 'dotfiles.completion' },
+        },
       },
-
       snippets = { preset = 'luasnip' },
-
-      -- Blink.cmp includes an optional, recommended rust fuzzy matcher,
-      -- which automatically downloads a prebuilt binary when enabled.
-      --
-      -- By default, we use the Lua implementation instead, but you may enable
-      -- the rust implementation via `'prefer_rust_with_warning'`
-      --
-      -- See :h blink-cmp-config-fuzzy for more information
-      fuzzy = { implementation = 'lua' },
-
+      fuzzy = { implementation = 'lua', sorts = { require('dotfiles.completion').rank, 'score', 'sort_text' } },
       -- Shows a signature help window while you type arguments for a function
       signature = { enabled = true },
     },
@@ -1604,12 +1288,15 @@ require('lazy').setup({
         },
       }
 
-      -- Load the colorscheme here.
-      -- Like many other themes, this one has different styles, and you could load
-      -- any other, such as 'tokyonight-storm', 'tokyonight-moon', or 'tokyonight-day'.
-      vim.cmd.colorscheme 'tokyonight-night'
     end,
   },
+
+  { 'tomasr/molokai', lazy = true },
+  { 'fxn/vim-monochrome', lazy = true },
+  { 'altercation/vim-colors-solarized', lazy = true },
+  { 'NLKNguyen/papercolor-theme', lazy = true },
+  { 'morhetz/gruvbox', lazy = true },
+  { 'rickhowe/diffunitsyntax', commit = '03a91308e85fef8d555930932b16dab6d1fbf53d' },
 
   -- Highlight todo, notes, etc in comments
   {
@@ -1659,6 +1346,8 @@ require('lazy').setup({
       -- cursor location to LINE:COLUMN
       ---@diagnostic disable-next-line: duplicate-set-field
       statusline.section_location = function() return '%2l:%-2v' end
+      require('mini.align').setup()
+      require('mini.tabline').setup { use_icons = vim.g.have_nerd_font }
 
       -- ... and there is more!
       --  Check out: https://github.com/nvim-mini/mini.nvim
@@ -1670,91 +1359,8 @@ require('lazy').setup({
     lazy = false,
     build = ':TSUpdate',
     branch = 'master',
-    -- [[ Configure Treesitter ]] See `:help nvim-treesitter-intro`
     config = function()
-      local nvim_treesitter = require 'nvim-treesitter'
-      local ts_install = require 'nvim-treesitter.install'
-      local ts_info = require 'nvim-treesitter.info'
-      local ts_parsers = require 'nvim-treesitter.parsers'
-      local ts_site_dir = vim.fn.stdpath 'data' .. '/site'
-
-      nvim_treesitter.setup()
-      ts_install.ts_generate_args = { 'generate', '--abi', tostring(vim.treesitter.language_version) }
-      require('nvim-treesitter.configs').setup {
-        parser_install_dir = ts_site_dir,
-      }
-      vim.opt.runtimepath:prepend(ts_site_dir)
-
-      local function register_wolfram_parser()
-        ts_parsers.get_parser_configs().wolfram = {
-          install_info = {
-            url = 'https://github.com/LumaKernel/tree-sitter-wolfram',
-            branch = 'main',
-            files = { 'src/parser.c', 'src/scanner.c' },
-            queries = 'queries',
-            generate = true,
-            generate_from_json = false,
-          },
-          filetype = 'mma',
-          tier = 2,
-        }
-        vim.treesitter.language.register('wolfram', 'mma')
-      end
-
-      register_wolfram_parser()
-      vim.api.nvim_create_autocmd('User', {
-        pattern = 'TSUpdate',
-        group = vim.api.nvim_create_augroup('dotfiles-wolfram-treesitter', { clear = true }),
-        callback = register_wolfram_parser,
-      })
-
-      -- ensure basic parser are installed
-      local parsers = { 'bash', 'c', 'cpp', 'diff', 'html', 'julia', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'python', 'query', 'vim', 'vimdoc', 'wolfram' }
-      ts_install.ensure_installed(parsers)
-
-      ---@param buf integer
-      ---@param language string
-      local function treesitter_try_attach(buf, language)
-        -- check if parser exists and load it
-        if not vim.treesitter.language.add(language) then return end
-        -- enables syntax highlighting and other treesitter features
-        vim.treesitter.start(buf, language)
-
-        -- enables treesitter based folds
-        -- for more info on folds see `:help folds`
-        vim.wo[0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
-        vim.wo[0].foldmethod = 'expr'
-
-        -- check if treesitter indentation is available for this language, and if so enable it
-        -- in case there is no indent query, the indentexpr will fallback to the vim's built in one
-        local has_indent_query = vim.treesitter.query.get(language, 'indents') ~= nil
-
-        -- enables treesitter based indentation
-        if has_indent_query then vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()" end
-      end
-
-      local available_parsers = ts_parsers.available_parsers()
-      vim.api.nvim_create_autocmd('FileType', {
-        callback = function(args)
-          local buf, filetype = args.buf, args.match
-
-          local language = vim.treesitter.language.get_lang(filetype)
-          if not language then return end
-
-          local installed_parsers = ts_info.installed_parsers()
-
-          if vim.tbl_contains(installed_parsers, language) then
-            -- enable the parser if it is installed
-            treesitter_try_attach(buf, language)
-          elseif vim.tbl_contains(available_parsers, language) then
-            -- Trigger installation in the background; attach on the next FileType/BufRead after install.
-            ts_install.ensure_installed { language }
-          else
-            -- try to enable treesitter features in case the parser exists but is not available from `nvim-treesitter`
-            treesitter_try_attach(buf, language)
-          end
-        end,
-      })
+      require('dotfiles.treesitter').setup()
     end,
   },
 
@@ -1786,6 +1392,7 @@ require('lazy').setup({
   -- you can continue same window with `<space>sr` which resumes last telescope search
 }, { ---@diagnostic disable-line: missing-fields
   lockfile = lazy_lockfile,
+  performance = { rtp = { reset = false } },
   ui = {
     -- If you are using a Nerd Font: set icons to an empty table which will use the
     -- default lazy.nvim defined Nerd Font icons, otherwise define an ASCII table
@@ -1806,6 +1413,10 @@ require('lazy').setup({
     },
   },
 })
+
+vim.opt.runtimepath:remove(shared_vim)
+vim.opt.runtimepath:prepend(shared_vim)
+vim.cmd.source(shared_vim .. '/config/appearance.vim')
 
 -- The line beneath this is called `modeline`. See `:help modeline`
 -- vim: ts=2 sts=2 sw=2 et
