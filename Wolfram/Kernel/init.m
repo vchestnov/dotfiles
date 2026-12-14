@@ -65,3 +65,39 @@ If[FileExistsQ[finiteFlow32Worker],
 ];
 
 Clear[finiteFlow32Prefix, finiteFlow32Msolve, finiteFlow32Worker];
+
+SetTerminalWidth[n_Integer?Positive] := Module[
+    {lib, setupTerm, status},
+
+    lib = FileNameJoin[{
+        $InstallationDirectory,
+        "SystemFiles", "Libraries", $SystemID, "libterm.so"
+    }];
+
+    setupTerm = ForeignFunctionLoad[
+        lib,
+        "setupterm",
+        {
+            "RawPointer"::["UnsignedInteger8"],
+            "CInt",
+            "RawPointer"::["CInt"]
+        } -> "CInt"
+    ];
+
+    SetEnvironment["COLUMNS" -> ToString[n]];
+
+    status = setupTerm[
+        RawMemoryExport[Environment["TERM"]],
+        1,
+        RawMemoryAllocate["CInt"]
+    ];
+
+    If[status === 0, Null, $Failed]
+];
+
+SetTerminalWidth[] := SetTerminalWidth[
+    FromDigits @ StringTrim @ RunProcess[
+        {"sh", "-c", "tput cols < /dev/tty"},
+        "StandardOutput"
+    ]
+];
