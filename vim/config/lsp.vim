@@ -48,25 +48,34 @@ let s:julia_settings = get(g:lsp_settings, 'julia-language-server', {})
 let s:julia_settings['disabled'] = v:true
 let g:lsp_settings['julia-language-server'] = s:julia_settings
 
+let s:lsp_keymaps = [
+    \ ['gd', '<Plug>(lsp-definition)', 'Go to definition'],
+    \ ['gD', '<Plug>(lsp-declaration)', 'Go to declaration'],
+    \ ['gi', '<Plug>(lsp-implementation)', 'Go to implementation'],
+    \ ['gr', '<Plug>(lsp-references)', 'Find references'],
+    \ ['K', '<Plug>(lsp-hover)', 'Show hover documentation'],
+    \ ['<leader>rn', '<Plug>(lsp-rename)', 'Rename symbol'],
+    \ ['<leader>ca', '<Plug>(lsp-code-action)', 'Show code actions'],
+    \ ['[d', '<Plug>(lsp-previous-diagnostic)', 'Previous diagnostic'],
+    \ [']d', '<Plug>(lsp-next-diagnostic)', 'Next diagnostic'],
+    \ ['<leader>ds', '<Plug>(lsp-document-symbol-search)', 'Search document symbols'],
+    \ ['<leader>ws', '<Plug>(lsp-workspace-symbol-search)', 'Search workspace symbols'],
+    \ ['<leader>ld', ':LspToggleDiagnostics<CR>', 'Toggle diagnostics in this buffer'],
+    \ ]
+
+function! DotfilesLspKeyHints() abort
+    return map(copy(s:lsp_keymaps), '[v:val[0], v:val[2]]')
+endfunction
+
 function! s:OnLspBufferEnabled() abort
     setlocal omnifunc=lsp#complete
     if exists('+tagfunc')
         setlocal tagfunc=lsp#tagfunc
     endif
 
-    nmap <buffer> gd <plug>(lsp-definition)
-    nmap <buffer> gD <plug>(lsp-declaration)
-    nmap <buffer> gi <plug>(lsp-implementation)
-    nmap <buffer> gr <plug>(lsp-references)
-    nmap <buffer> K  <plug>(lsp-hover)
-    nmap <buffer> <leader>rn <plug>(lsp-rename)
-    nmap <buffer> <leader>ca <plug>(lsp-code-action)
-    nmap <buffer> [d <plug>(lsp-previous-diagnostic)
-    nmap <buffer> ]d <plug>(lsp-next-diagnostic)
-    nmap <buffer> <leader>ds <plug>(lsp-document-symbol-search)
-    nmap <buffer> <leader>ws <plug>(lsp-workspace-symbol-search)
-
-    nnoremap <buffer> <leader>ld :LspToggleDiagnostics<CR>
+    for l:mapping in s:lsp_keymaps
+        execute 'nnoremap <buffer> ' . l:mapping[0] . ' ' . l:mapping[1]
+    endfor
 endfunction
 
 function! s:RegisterManualLspServers() abort

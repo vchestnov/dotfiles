@@ -150,6 +150,9 @@ If Julia LSP does not attach, the usual causes are:
 ## Main Keybindings
 
 `<leader>` is space. LSP actions depend on the attached server's capabilities.
+Press **Space ?** in Normal mode to browse topical keymaps, or run
+`:KeyHints lsp` to open the LSP page directly. Enter opens the selected topic,
+Backspace returns to the topic list, and Esc closes the popup.
 
 - `gd`: definition
 - `gD`: declaration
