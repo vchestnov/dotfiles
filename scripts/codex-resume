@@ -153,7 +153,10 @@ async def list_sessions(codex, cwd):
                 "archived": False,
                 "cwd": cwd,
                 "limit": 100,
-                "sortKey": "updated_at",
+                # Recency returns indexed threads even when the rollout scan
+                # cannot build a preview. The daemon still scans for repairs.
+                # session_rows sorts the picker display by updatedAt.
+                "sortKey": "recency_at",
                 "sortDirection": "desc",
                 "cursor": cursor,
             })

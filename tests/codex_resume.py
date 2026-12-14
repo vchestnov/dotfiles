@@ -167,6 +167,8 @@ print(rows.splitlines()[0])
         listings = [r["params"] for r in self.requests() if r["method"] == "thread/list"]
         self.assertEqual([r["cursor"] for r in listings], [None, "next-page"])
         self.assertTrue(all(r["cwd"] is None and not r["currentAccountOnly"] for r in listings))
+        self.assertEqual([r["sortKey"] for r in listings], ["recency_at", "recency_at"])
+        self.assertTrue(all(not r.get("useStateDbOnly") for r in listings))
 
     def test_selection_preserves_literal_paths_and_uses_shared_profile(self):
         result = self.run_helper("--query", "math λ", FZF_DEFAULT_OPTS="--multi --print-query",
