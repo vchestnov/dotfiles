@@ -1,18 +1,9 @@
-" --- Folding setup ---------------------------------------------------------
-setlocal foldmethod=expr
-setlocal foldexpr=<SID>TexFoldExpr(v:lnum)
-
-setlocal foldenable
-" Optional; adjust to taste
-setlocal foldnestmax=20
-setlocal foldlevel=1
-
 setlocal suffixes+=.aux,.log,.dvi,.bak,.bbl,.blg,.out,.toc
 setlocal suffixes+=.fdb_latexmk,.fls,.synctex.gz,.pdf
 
 setlocal suffixesadd+=.tex,.bib,.sty,.cls
 
-let s:cmd_level = {
+let s:heading_rank = {
       \ 'part': 1,
       \ 'chapter': 2,
       \ 'section': 3,
@@ -53,27 +44,56 @@ function! s:FoldEnvironment(line, command) abort
         \ )
 endfunction
 
+function! s:RebuildTexFoldCache() abort
+  let levels = []
+  let sections = []
+  let environments = []
+  for source in getline(1, '$')
+    let line = s:StripComment(source)
+    let heading = matchstr(line, '^\s*\\\zs\%(' . s:cmd_alt . '\)\ze\*\?\s*\%(\[[^]]*\]\s*\)\?{')
+    if !empty(heading)
+      let rank = s:heading_rank[heading]
+      while !empty(sections) && sections[-1] >= rank
+        call remove(sections, -1)
+      endwhile
+      call add(sections, rank)
+      let environments = []
+      " Count actual ancestors so an article does not gain part or chapter folds.
+      call add(levels, '>' . len(sections))
+      continue
+    endif
+
+    let opening = s:FoldEnvironment(line, 'begin')
+    let level = len(sections) + len(environments)
+    if !empty(opening)
+      call add(environments, opening)
+      call add(levels, '>' . (level + 1))
+    elseif !empty(environments) && s:FoldEnvironment(line, 'end') ==# environments[-1]
+      call remove(environments, -1)
+      call add(levels, '<' . level)
+    else
+      call add(levels, level)
+    endif
+  endfor
+  let b:dotfiles_tex_fold_levels = levels
+  let b:dotfiles_tex_fold_tick = b:changedtick
+endfunction
+
 function! s:TexFoldExpr(lnum) abort
-  let l = s:StripComment(getline(a:lnum))
-
-  " Fold environments within the current section level.  'a1' starts a
-  " nested fold on the \begin line; 's1' closes it after the \end line.
-  if s:FoldEnvironment(l, 'begin') !=# ''
-    return 'a1'
+  if get(b:, 'dotfiles_tex_fold_tick', -1) != b:changedtick && mode() !=# 'i'
+    call s:RebuildTexFoldCache()
   endif
-  if s:FoldEnvironment(l, 'end') !=# ''
-    return 's1'
-  endif
+  return get(get(b:, 'dotfiles_tex_fold_levels', []), a:lnum - 1, 0)
+endfunction
 
-  " Start fold on sectioning commands (title line included)
-  let m = matchlist(l, '^\s*\\\(' . s:cmd_alt . '\)\*\?\s*\(\[[^]]*\]\s*\)\?{')
-  if !empty(m)
-    let lvl = get(s:cmd_level, m[1], 1)
-    return '>' . lvl
+function! s:RefreshTexFolds() abort
+  if &l:foldexpr ==# expand('<SID>') . 'TexFoldExpr(v:lnum)'
+    if get(b:, 'dotfiles_tex_fold_tick', -1) != b:changedtick
+      call s:RebuildTexFoldCache()
+    endif
+    " Refresh fold levels while preserving folds opened manually or by inverse search.
+    let &l:foldexpr = &l:foldexpr
   endif
-
-  " Otherwise, keep same fold level as previous line
-  return '='
 endfunction
 
 " Return [contents, closing-brace-position] for a balanced {...} group.
@@ -215,8 +235,6 @@ function! s:ListTitle(start, end) abort
   return printf('%d %s', items, items == 1 ? 'item' : 'items')
 endfunction
 
-setlocal foldtext=<SID>TexFoldText()
-
 function! s:TexFoldText() abort
   let line = trim(s:StripComment(getline(v:foldstart)))
   let env = s:FoldEnvironment(line, 'begin')
@@ -245,3 +263,15 @@ function! s:TexFoldText() abort
   let n = v:foldend - v:foldstart + 1
   return printf('++ %s: %s (%d lines)', cmd, title, n)
 endfunction
+
+call s:RebuildTexFoldCache()
+setlocal foldexpr=<SID>TexFoldExpr(v:lnum)
+setlocal foldtext=<SID>TexFoldText()
+setlocal foldnestmax=20 foldminlines=1 foldenable
+setlocal foldmethod=expr foldlevel=0
+
+augroup dotfiles_tex_fold_cache
+  autocmd! * <buffer>
+  autocmd BufEnter,InsertLeave,BufWritePost <buffer> call <SID>RefreshTexFolds()
+augroup END
+nnoremap <buffer> <leader>zf :call <SID>RefreshTexFolds()<CR>zx
