@@ -135,9 +135,7 @@ if has('patch-9.1.1243')
     set diffopt+=inline:char
 endif
 
-" Shared completion menu:
-"   SuperTab drives normal completion via <Tab>;
-"   asyncomplete is triggered with <C-Space> for LSP suggestions
+" Tab combines native keyword completion with the available async sources.
 set completeopt=menuone,noselect,nearest
 
 " Popup-menu navigation with ctrl-j/k
