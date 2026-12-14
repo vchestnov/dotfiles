@@ -1,6 +1,6 @@
 [core]
     excludesfile = ~/.config/git/ignore
-	editor = vim
+	editor = nvim
 [user]
     name = Seva Chestnov
     email = vchestnov@gmail.com

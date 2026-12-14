@@ -97,6 +97,10 @@ Tool guides cover [terminal email](EMAIL_SETUP.md), [Vim LSP](LSP_CHEATSHEET.md)
 [Telescope](config/nvim/TELESCOPE.md), and the
 [Wolfram Tree-sitter integration](config/nvim/WOLFRAM_TREESITTER_NOTES.md).
 
+`v` and the editor integrations use Neovim. Its first launch installs the
+plugins and Tree-sitter parsers. Use `vim` to open the Vim profile. Both editors
+can pair Zathura with `:TexView`. Zathura's `/` and `?` regex search uses Vim.
+
 Validate profile resolution and safety rules without installing anything:
 
 ```sh
@@ -340,36 +344,36 @@ This repo reflects my preferences; it is not intended to be a universal solution
   driver's CTM through `xrandr`, without restarting a compositor. Use `on` or `off`
   to select a mode, and add an output such as `HDMI-1` to target one screen.
   `status` lists each screen; `--status` prints `grayscale` only when every
-  selected screen is grayscale, otherwise `color`, for Vim's automatic sync.
+  selected screen is grayscale, otherwise `color`, for the editors' automatic sync.
   `trial --seconds 30` restores the original matrices after 30 seconds, or sooner
   with Enter, `q`, or Ctrl+C. `scripts/test-monitor-grayscale-ctm` defaults to this
   trial mode. Run these commands from an X11 session with CTM support; disable any
   old picom grayscale shader before switching. The previous implementation and
   its assets are backed up in [old/grayscale-picom/](old/grayscale-picom/).
-- Vim follows the display's CTM state automatically, using `monochrome` in
+- Vim and Neovim follow the display's CTM state automatically, using `monochrome` in
   grayscale with a subdued gutter and dark fold backgrounds. Returning to color
-  restores the previous theme. `Space t g` (or `:GreyscaleToggle`) switches Vim
+  restores the previous theme. `Space t g` (or `:GreyscaleToggle`) switches themes
   manually until the next display transition; `:GreyscaleSync` follows the
-  display immediately. Install the theme with `:PlugInstall` if needed.
-- In Vim TeX buffers, `Space l v` (or `:TexView`) jumps Zathura to the
+  display immediately. In Vim, install the theme with `:PlugInstall` if needed.
+- In TeX buffers, `Space l v` (or `:TexView`) jumps Zathura to the
   cursor's location in the compiled PDF. Compile with `pdflatex -synctex=1 main.tex`
   (or `latexmk -pdf -synctex=1 main.tex`) first and recompile after edits so the
   PDF and source line numbers agree. The PDF defaults to the source basename.
-  If that PDF is absent, Vim uses the `synctex` command to find a matching PDF
+  If that PDF is absent, the integration uses `synctex` to find a matching PDF
   in the source directory or its parents, stopping at the Git repository root.
   Included files can also specify `% !TeX root = ../main.tex` in their first 50 lines.
   For another output directory or filename, `:TexView build/main.pdf` remembers
   that PDF for the current buffer. Escape spaces in this command's path with `\ `.
   `Ctrl` + left-click on PDF text in Zathura jumps back to the source line in the
-  Vim session that opened the viewer. This requires Vim's `+clientserver` feature;
-  `:TexView` starts a server automatically and configures the viewer to use it.
+  editor session paired with the viewer. Vim uses `+clientserver` and Neovim
+  uses a local RPC socket. Run `:TexView` in the session you want to pair.
   It also pairs already open windows for that PDF through `busctl` (provided by
   systemd on Ubuntu), so PDFs opened from the shell work after running `:TexView`.
   Older Zathura versions without the D-Bus `ExecuteCommand` method need the PDF
   window closed once and reopened with `:TexView`. The jump opens folds around
   the target line.
 - [PDF code references](./vim/CODE_REFERENCES.md) — Ctrl + click on report code
-  references to jump to the file and highlighted line range in an existing Vim.
+  references to jump to the file and highlighted line range in your editor.
 - [Zathura regexp search](./config/zathura/REGEX_SEARCH.md) — `/` and `?` accept
   Vim patterns such as `\<BP\>` or `\<\(BP\|GB\)\>`, with `n` / `N` navigation.
   The native literal search remains available under `g/` and `g?`.

@@ -18,7 +18,7 @@ install_python_lsp() { :; }
 install_julia_lsp() { :; }
 install_launcher_script() { :; }
 run_wolfram_code() { :; }
-vim() { :; }
+vim() { printf '%s\n' 'The LSP installer must not launch an editor' >&2; exit 1; }
 install_lsp
 CLANGD_INSTALL_METHOD=existing install_lsp
 [[ "$(wc -l < "$HOME/events")" == 2 ]]

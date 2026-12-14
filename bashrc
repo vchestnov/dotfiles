@@ -218,7 +218,7 @@ alias gnomecc='XDG_CURRENT_DESKTOP=GNOME gnome-control-center'
 
 # Custom aliases for development environment
 alias codex='codex --profile dotfiles'
-alias v='vim'
+alias v='nvim'
 alias nv='nvim'
 alias vf='vifm'
 alias za='zathura'
@@ -244,8 +244,7 @@ fi
 
 # fzf functions
 fv() {
-    local file
-    file=$(fzf --preview 'head -100 {}') && [ -n "$file" ] && vim "$file"
+    fnv "$@"
 }
 
 fnv() {

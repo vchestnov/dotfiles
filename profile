@@ -4,6 +4,7 @@ case ":$PATH:" in
     *) PATH="$HOME/.local/bin${PATH:+:$PATH}" ;;
 esac
 export PATH
+export EDITOR="${EDITOR:-nvim}"
 
 # XDG Base Directory Specification
 export XDG_CONFIG_HOME="$HOME/.config"

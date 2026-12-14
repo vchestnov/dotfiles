@@ -40,6 +40,6 @@ which pdflatex >> $DEBUGLOG
 # && (exec setsid zathura note.pdf &)
 # zathura note.pdf &
 
-# 3. Open vim with cursor positioned for editing
+# 3. Open the editor with the cursor positioned for editing
 # The '+' puts cursor at specific location - adjust as needed for your template
-vim note.tex +146
+"${EDITOR:-nvim}" +146 note.tex

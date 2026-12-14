@@ -269,12 +269,5 @@ install_lsp() {
         log_warning "Wolfram tools not found on PATH; skipping Mathematica LSP bootstrap."
     fi
 
-    if command -v vim >/dev/null 2>&1; then
-        log_info "Installing/updating Vim plugins for LSP support..."
-        vim +'silent! PlugInstall --sync' +qa || component_incomplete "Vim plugin installation did not complete cleanly."
-    else
-        log_warning "vim not found on PATH; skipping plugin installation."
-    fi
-
     log_success "Language server tooling setup completed"
 }

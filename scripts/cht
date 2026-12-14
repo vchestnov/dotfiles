@@ -108,7 +108,7 @@ case "${1:-}" in
         [ $# -eq 2 ] || die "usage: cht -e NAME"
         target="$(match_sheet "$2")"
         [ -n "$target" ] || target="$sheet_dir/$2.md"
-        "${EDITOR:-vim}" "$target"
+        "${EDITOR:-nvim}" "$target"
         ;;
     "")
         target="$(pick_sheet)"

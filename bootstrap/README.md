@@ -126,6 +126,11 @@ standard library and works with Python 3.12.
 Rebuild an existing installation with `./bootstrap.sh nothing --only vim`.
 Check the result with `vim --version` and `ldd ~/.local/bin/vim`.
 
+Vim remains available for its editor profile and the Zathura regex helper.
+Neovim is the default interactive editor. The `lsp` component installs the
+external language servers for either editor. Vim manages plugins with
+`:PlugInstall` and Neovim installs the plugins on first launch.
+
 ## pySecDec
 
 Install with `./bootstrap.sh server --only pysecdec`. This optional component
