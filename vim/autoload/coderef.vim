@@ -1,13 +1,27 @@
 " Navigation only: no argument-list changes, file writes, or evaluated paths.
 function! coderef#StartServer() abort
+  if has('nvim')
+    if !exists('s:nvim_server')
+      let directory = empty($XDG_RUNTIME_DIR) ? stdpath('state') : $XDG_RUNTIME_DIR
+      let directory .= '/dotfiles-nvim'
+      try
+        call mkdir(directory, 'p', 0700)
+        let s:nvim_server = serverstart(directory . '/' . getpid() . '.sock')
+      catch
+        " :TexView reports the missing endpoint when a server is needed.
+      endtry
+    endif
+    return get(s:, 'nvim_server', '')
+  endif
   if !has('clientserver') || !empty(v:servername)
-    return
+    return v:servername
   endif
   try
     call remote_startserver('DOTFILES_TEX_' . getpid())
   catch
     " Headless sessions may have no display/server backend. :TexView reports it.
   endtry
+  return v:servername
 endfunction
 
 function! s:Buffer(file) abort

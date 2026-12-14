@@ -1,10 +1,10 @@
 # Code references in PDF reports
 
 Ctrl + left-click on a blue code reference jumps to the referenced file and
-temporarily highlights its line range in Vim. The helper prefers a Vim session
-where that file is already open, including windows in another tab. If it is not
-open, it opens in the Vim session paired with the report. Unsaved buffers are
-preserved. Ordinary Ctrl + clicks still jump to the report's LaTeX source.
+temporarily highlights its line range. The helper prefers a session of the
+paired editor where the file is already open, including windows in another
+tab. Otherwise it opens the file in the session paired with the report.
+Unsaved buffers are preserved. Ordinary Ctrl + clicks still jump to the report's LaTeX source.
 
 ## Authoring a report
 
@@ -56,14 +56,14 @@ rejects ranges beyond the end of the current file.
 
 ## Using it
 
-Open the code in Vim and the report's `.tex` in Vim; these may be the same or
-different sessions. Run `:TexView` in the report once per session to pair Zathura.
+Open the code and the report's `.tex` in Vim or Neovim. Run `:TexView` in the
+report to pair Zathura with that session. Run it again from the other editor to
+switch the pairing for the same PDF.
 Ctrl + left-click on a reference to jump. Folds around the first line open, and
-the range is highlighted for four seconds. The target Vim window or tab is
-selected; raising a terminal above other desktop windows depends on the window
-manager. Neither saving nor leaving insert mode repeats the jump.
+the range is highlighted for four seconds. The editor selects the target window
+or tab. Raising the terminal above other desktop windows depends on the window manager.
 
-New Vim sessions register automatically. To enable existing sessions without
+New Vim and Neovim sessions register automatically. To enable existing Vim sessions without
 restarting them, run this in each Vim that has the code or report open:
 
 ```vim
@@ -78,7 +78,7 @@ Then reload the report integration and re-pair its viewer:
 :TexView
 ```
 
-Requirements: Vim with `+clientserver`, Python 3, SyncTeX, and Zathura. Sessions
-must use the same clientserver backend (normally X11). Socket sessions started
-with `vim --clientserver socket` are also supported. Existing Zathura windows
-are paired with `busctl` as in the ordinary forward/inverse search setup.
+The integration requires Python 3, SyncTeX, and Zathura. Neovim sessions use
+local RPC sockets. Vim sessions use `+clientserver` with X11 or the backend
+selected by `vim --clientserver socket`. Existing Zathura windows are paired
+through `busctl`.

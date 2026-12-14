@@ -54,7 +54,7 @@ function! s:FindProjectPdfs(source) abort
 endfunction
 
 function! s:InverseSearchCommand() abort
-  if !has('clientserver')
+  if !has('nvim') && !has('clientserver')
     call s:ViewError(0, 'inverse search requires Vim with +clientserver support')
     return ''
   endif
@@ -62,15 +62,17 @@ function! s:InverseSearchCommand() abort
     call s:ViewError(0, 'inverse search needs python3 and scripts/tex-inverse-search')
     return ''
   endif
-  call coderef#StartServer()
-  if empty(v:servername)
-    call s:ViewError(0, 'could not enable inverse search; Vim needs a working display or socket server')
+  let server = coderef#StartServer()
+  if empty(server)
+    call s:ViewError(0, 'could not start an inverse-search server')
     return ''
   endif
 
   let command = [exepath('python3'), s:inverse_helper,
-        \ '--vim', v:progpath, '--server', v:servername]
-  if has('socketserver') && v:servername =~# '^/'
+        \ '--vim', v:progpath, '--server', server]
+  if has('nvim')
+    call extend(command, ['--backend', 'nvim'])
+  elseif has('socketserver') && server =~# '^/'
     call extend(command, ['--backend', 'socket'])
   endif
   " Zathura parses arguments before substituting the source path and numbers.
@@ -122,7 +124,7 @@ function! s:TexView(...) abort
     echoerr 'TexView: zathura is not on PATH'
     return
   endif
-  if !exists('*job_start')
+  if !has('nvim') && !exists('*job_start')
     echoerr 'TexView: this Vim needs +job support'
     return
   endif
@@ -179,6 +181,16 @@ function! s:TexView(...) abort
   endif
   call extend(command, ['--synctex-forward',
         \ printf('%d:%d:%s', line('.'), col('.'), source), pdf])
+  if has('nvim')
+    let job = jobstart(command, {'stdin': 'null', 'detach': v:true,
+          \ 'stderr_buffered': v:true,
+          \ 'on_stderr': {id, lines, event -> empty(join(lines, '')) ? 0
+          \   : s:ViewError(id, trim(join(lines, "\n")))}})
+    if job <= 0
+      echoerr 'TexView: could not start zathura'
+    endif
+    return
+  endif
   call filter(s:view_jobs, 'job_status(v:val) ==# "run"')
   let job = job_start(command, {
         \ 'in_io': 'null',

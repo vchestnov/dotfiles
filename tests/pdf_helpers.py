@@ -2,8 +2,15 @@
 """Offline checks for PDF code references and Vim regular-expression matching."""
 
 from pathlib import Path
+import json
+import os
 import runpy
+import shutil
+import socket
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 
@@ -43,6 +50,62 @@ class CodeReferenceTests(unittest.TestCase):
                                       + rf"\codereftarget{{/docs/report.tex}}{{file.m}}{{{first}}}{{{last}}}" + "\n")
                     with self.assertRaises(ValueError):
                         inverse["code_reference"](marker, 2, 1)
+
+
+    @unittest.skipUnless(shutil.which('nvim'), 'Neovim is unavailable')
+    def test_neovim_inverse_search_preserves_the_open_code_buffer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with socket.socket(socket.AF_UNIX) as probe:
+                try:
+                    probe.bind(str(root / 'socket-check'))
+                except PermissionError:
+                    self.skipTest('Unix sockets are blocked in this test environment')
+
+            nvim = shutil.which('nvim')
+            env = dict(os.environ, XDG_RUNTIME_DIR=folder, NVIM_LOG_FILE=str(root / 'nvim.log'))
+            report, code, marker = root / 'report.tex', root / "code's file.wl", root / 'marker.tex'
+            report.write_text('first\nsecond\n')
+            code.write_text('first\nsecond\nthird\n')
+            marker.write_text('% coderef-generated-v1\n'
+                              + rf'\codereftarget{{{report}}}{{{code}}}{{2}}{{3}}%' + '\n')
+            origin, target = root / '1.sock', root / '2.sock'
+            editors = []
+
+            def remote(server, expression):
+                result = subprocess.run([nvim, '--server', str(server), '--remote-expr', expression],
+                                        env=env, text=True, capture_output=True, check=True, timeout=5)
+                return json.loads(result.stdout)
+
+            try:
+                for endpoint, source in [(origin, report), (target, code)]:
+                    editor = subprocess.Popen([
+                        nvim, '--headless', '-u', 'NONE', '-i', 'NONE', '-n', '--listen', str(endpoint),
+                        '--cmd', 'execute "set runtimepath^=" . fnameescape(' + inverse['vim_string'](str(repo / 'vim')) + ')',
+                        str(source),
+                    ], env=env, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    editors.append(editor)
+                    for _ in range(200):
+                        if endpoint.exists() or editor.poll() is not None:
+                            break
+                        time.sleep(0.01)
+                    self.assertTrue(endpoint.is_socket(), f'Could not start {endpoint.name}')
+
+                remote(target, "setline(2, 'unsaved edit')")
+                for source, line in [(report, 2), (marker, 1)]:
+                    subprocess.run([
+                        sys.executable, str(repo / 'scripts/tex-inverse-search'), '--backend', 'nvim',
+                        '--vim', nvim, '--server', str(origin), '--source', str(source), '--line', str(line),
+                    ], env=env, text=True, capture_output=True, check=True, timeout=10)
+                self.assertEqual(remote(origin, "line('.')"), 2)
+                self.assertEqual(remote(target, "json_encode([line('.'), getline(2), len(getmatches())])"),
+                                 [2, 'unsaved edit', 1])
+                self.assertEqual(code.read_text(), 'first\nsecond\nthird\n')
+            finally:
+                for editor in editors:
+                    if editor.poll() is None:
+                        editor.terminate()
+                    editor.communicate(timeout=5)
 
 
 class RegexpTests(unittest.TestCase):
