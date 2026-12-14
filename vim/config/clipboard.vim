@@ -5,14 +5,16 @@ let g:dotfiles_clipboard_config_loaded = 1
 
 " Use the forwarded X clipboard on demand, without Vim opening an X connection
 " during startup. Older Vim builds and local desktop sessions keep their defaults.
-if has('nvim') || has('gui_running') || !has('clipboard_provider')
-            \ || !exists('+clipmethod') || empty($DISPLAY)
+if (!has('nvim') && (has('gui_running') || !has('clipboard_provider') || !exists('+clipmethod')))
+            \ || empty($DISPLAY)
             \ || (empty($SSH_CONNECTION) && empty($SSH_TTY))
-            \ || !executable('xsel') || !get(g:, 'dotfiles_remote_clipboard', 1)
+            \ || (!executable('xsel') && !(has('nvim') && executable('xclip')))
+            \ || !get(g:, 'dotfiles_remote_clipboard', 1)
     finish
 endif
 
-let s:xsel = shellescape(exepath('xsel'))
+let s:xsel = executable('xsel')
+let s:xclipboard = shellescape(exepath(s:xsel ? 'xsel' : 'xclip'))
 let s:last_copy = {}
 
 function! s:Selection(reg) abort
@@ -52,8 +54,17 @@ function! s:SetX11(environment) abort
     endif
 endfunction
 
-function! s:Xsel(arguments, ...) abort
-    let l:command = s:xsel . ' ' . a:arguments
+function! s:XClipboard(operation, reg, ...) abort
+    if s:xsel
+        let l:arguments = '--' . a:operation . ' ' . s:Selection(a:reg)
+    else
+        let l:arguments = (a:operation ==# 'input' ? '-i' : '-o')
+                    \ . ' -selection ' . (a:reg ==# '+' ? 'clipboard' : 'primary')
+        if a:operation ==# 'input'
+            let l:arguments .= ' >/dev/null'
+        endif
+    endif
+    let l:command = s:xclipboard . ' ' . l:arguments
     let l:output = call('system', [l:command] + a:000)
     let l:status = v:shell_error
     if l:status
@@ -84,7 +95,7 @@ endfunction
 
 function! s:Copy(reg, regtype, lines) abort
     let l:text = join(a:lines, "\n") . (a:regtype ==# 'V' ? "\n" : '')
-    let l:result = s:Xsel('--input ' . s:Selection(a:reg), l:text)
+    let l:result = s:XClipboard('input', a:reg, l:text)
     if l:result.status
         call s:ClipboardError('copy', l:result.text)
         return
@@ -93,7 +104,7 @@ function! s:Copy(reg, regtype, lines) abort
 endfunction
 
 function! s:Paste(reg) abort
-    let l:result = s:Xsel('--output ' . s:Selection(a:reg))
+    let l:result = s:XClipboard('output', a:reg)
     if l:result.status
         call s:ClipboardError('paste', l:result.text)
         return v:null
@@ -111,6 +122,22 @@ function! s:Paste(reg) abort
     endif
     return ['v', l:lines]
 endfunction
+
+if has('nvim')
+    function! s:NvimCopy(reg, lines, regtype) abort
+        call s:Copy(a:reg, a:regtype, a:lines)
+    endfunction
+    function! s:NvimPaste(reg) abort
+        let l:selection = s:Paste(a:reg)
+        return l:selection is v:null ? [] : [l:selection[1], l:selection[0]]
+    endfunction
+    let g:clipboard = {
+                \ 'name': 'Forwarded X11', 'cache_enabled': 0,
+                \ 'copy': {'+': function('s:NvimCopy', ['+']), '*': function('s:NvimCopy', ['*'])},
+                \ 'paste': {'+': function('s:NvimPaste', ['+']), '*': function('s:NvimPaste', ['*'])},
+                \ }
+    finish
+endif
 
 let v:clipproviders['dotfiles_xsel'] = {
             \ 'copy': {'+': function('s:Copy'), '*': function('s:Copy')},

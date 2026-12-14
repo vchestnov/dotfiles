@@ -1,20 +1,20 @@
 # SSH X11 Forwarding Renewal Notes
 
-## Vim Clipboard After Reconnecting to tmux
+## Editor clipboard after reconnecting to tmux
 
 Reattaching tmux copies the new SSH client's `DISPLAY` and `XAUTHORITY` into
-tmux's session environment. Existing shells and Vim processes keep their original
-environment. A surviving Vim can therefore report:
+tmux's session environment. Existing shells and editors keep their original
+environment. A surviving Vim or Neovim can therefore report:
 
 ```text
 X clipboard copy failed; check DISPLAY and SSH forwarding
 ```
 
-The remote clipboard provider in `vim/config/clipboard.vim` now retries a failed
+The shared remote clipboard provider in `vim/config/clipboard.vim` retries a failed
 copy or paste once using tmux's current `DISPLAY` and `XAUTHORITY`. A working
-clipboard does not query tmux or change displays. If recovery fails, Vim restores
-its previous environment and reports the underlying `xsel` error. No X11
-connection is made during Vim startup.
+clipboard keeps its display and environment. If recovery fails, the provider
+restores its previous environment and reports the X11 helper's error. Vim uses
+`xsel`. Neovim uses `xsel` if available and otherwise uses `xclip`.
 
 For an already-open Vim, load the updated provider without restarting:
 

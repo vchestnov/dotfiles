@@ -11,7 +11,8 @@ let g:dotfiles_appearance_config_loaded = 1
 " Monochrome leaves Vim's default grey gutter and fold backgrounds in place.
 " Blend the gutter into the editor and keep closed folds on a dark grey.
 function! s:MonochromeHighlights() abort
-  for l:group in ['SignColumn', 'FoldColumn', 'GitGutterAdd', 'GitGutterChange', 'GitGutterDelete']
+  for l:group in ['SignColumn', 'FoldColumn', 'GitGutterAdd', 'GitGutterChange', 'GitGutterDelete',
+              \ 'GitSignsAdd', 'GitSignsChange', 'GitSignsDelete']
     if hlexists(l:group)
       execute 'highlight ' . l:group . ' ctermbg=NONE guibg=NONE'
     endif
@@ -25,7 +26,9 @@ augroup dotfiles_monochrome
   autocmd ColorScheme monochrome call <SID>MonochromeHighlights()
 augroup END
 
-set t_Co=256
+if !has('nvim')
+    set t_Co=256
+endif
 
 function! SwitchColorscheme(scheme)
   execute 'colorscheme' a:scheme

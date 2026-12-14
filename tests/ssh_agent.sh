@@ -125,7 +125,7 @@ _ssh_agent_prompt_refresh
 printf '0\n' > "$second.status"
 
 if [[ -n "$vim_bin" ]]; then
-    sed -n '/^function! RefreshSSHAuthSock()/,/^command! RefreshSSHAuthSock/p' "$repo_dir/vimrc" > "$tmp_dir/refresh.vim"
+    sed -n '/^function! RefreshSSHAuthSock()/,/^command! RefreshSSHAuthSock/p' "$repo_dir/vim/config/editing.vim" > "$tmp_dir/refresh.vim"
     cat > "$tmp_dir/check.vim" <<'EOF'
 execute 'source ' . fnameescape($TEST_AGENT_DIR . '/refresh.vim')
 RefreshSSHAuthSock

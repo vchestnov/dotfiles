@@ -18,6 +18,9 @@ if !exists('g:wolfram_definition_path_exclude_patterns')
 endif
 
 function! s:WolframCacheFile(name) abort
+    if has('nvim')
+        return stdpath('cache') . '/wolfram/' . a:name
+    endif
     let l:cache_root = expand($XDG_CACHE_HOME !=# '' ? $XDG_CACHE_HOME : '~/.cache')
     return l:cache_root . '/vim/' . a:name
 endfunction
@@ -55,18 +58,32 @@ function! s:WolframQueryLines(output, key) abort
     return l:start >= 0 && l:end > l:start ? a:output[l:start + 1 : l:end - 1] : []
 endfunction
 
-function! s:StartWolframQuery(command, Callback) abort
-    if !has('job') || empty(a:command)
+function! s:StartWolframJob(command, output, Callback) abort
+    if empty(a:command)
         return v:null
     endif
-    let l:output = tempname()
-    let l:job = job_start(a:command, {
-        \ 'in_io': 'null', 'err_io': 'null', 'out_io': 'file', 'out_name': l:output,
-        \ 'exit_cb': function(a:Callback, [l:output]),
-        \ })
-    if job_status(l:job) ==# 'fail'
-        call delete(l:output)
+    if has('nvim')
+        " The output can be large. Stream it to disk, with argv passed literally.
+        let l:job = jobstart(['sh', '-c', 'exec "$@" > "$0" 2>/dev/null', a:output] + a:command, {
+            \ 'stdin': 'null', 'on_exit': {job, status, event -> call(a:Callback, [job, status])},
+            \ })
+        return l:job > 0 ? l:job : v:null
+    endif
+    if !has('job')
         return v:null
+    endif
+    let l:job = job_start(a:command, {
+        \ 'in_io': 'null', 'err_io': 'null', 'out_io': 'file', 'out_name': a:output,
+        \ 'exit_cb': a:Callback,
+        \ })
+    return job_status(l:job) ==# 'fail' ? v:null : l:job
+endfunction
+
+function! s:StartWolframQuery(command, Callback) abort
+    let l:output = tempname()
+    let l:job = s:StartWolframJob(a:command, l:output, function(a:Callback, [l:output]))
+    if l:job is v:null
+        call delete(l:output)
     endif
     return l:job
 endfunction
@@ -86,6 +103,7 @@ function! s:WriteWolframCacheFile(file, lines) abort
 endfunction
 
 function! s:SaveWolframGetPaths(verbose, output, job, status) abort
+    let s:wolfram_get_paths_job = v:null
     try
         let l:paths = a:status == 0 && filereadable(a:output)
             \ ? s:WolframQueryLines(readfile(a:output), 'PATH') : []
@@ -116,7 +134,6 @@ endfunction
 
 function! s:RefreshWolframGetPaths(verbose) abort
     if get(s:, 'wolfram_get_paths_job', v:null) isnot v:null
-                \ && job_status(s:wolfram_get_paths_job) ==# 'run'
         return
     endif
     let s:wolfram_get_paths_job = s:StartWolframQuery(s:WolframQueryCommand(s:WolframPathQueryCode(), 0),
@@ -143,6 +160,10 @@ function! s:WolframGetPrefix() abort
     let l:before = strpart(getline('.'), 0, col('.') - 1)
     return matchstrpos(l:before,
         \ '\%(^\|[^[:alnum:]$`]\)\%(System`\)\?Get\s*\[\s*"\zs\%([^"\\]\|\\.\)*$')
+endfunction
+
+function! DotfilesWolframInGet() abort
+    return s:WolframGetPrefix()[1] >= 0
 endfunction
 
 function! s:WolframAbsolutePath(path) abort
@@ -226,7 +247,7 @@ function! s:WolframGetCandidates(prefix) abort
     return l:local + l:search_path
 endfunction
 
-function! s:WolframCompleteGet() abort
+function! DotfilesWolframCompleteGet() abort
     let [l:prefix, l:start] = s:WolframGetPrefix()[0 : 1]
     if l:start >= 0
         let l:items = s:WolframGetCandidates(l:prefix)
@@ -237,7 +258,7 @@ function! s:WolframCompleteGet() abort
 endfunction
 
 function! s:WolframGetTab() abort
-    if s:WolframGetPrefix()[1] < 0
+    if !DotfilesWolframInGet()
         if exists('*DotfilesInsertTab')
             return DotfilesInsertTab()
         endif
@@ -246,12 +267,14 @@ function! s:WolframGetTab() abort
     if pumvisible() || complete_info(['mode']).mode ==# 'eval'
         return "\<C-n>"
     endif
-    return "\<Cmd>call " . expand('<SID>') . "WolframCompleteGet()\<CR>"
+    return "\<Cmd>call DotfilesWolframCompleteGet()\<CR>"
 endfunction
 
 augroup dotfiles_wolfram_get
     autocmd!
-    autocmd FileType mma inoremap <silent><buffer><expr> <Tab> <SID>WolframGetTab()
+    if !has('nvim')
+        autocmd FileType mma inoremap <silent><buffer><expr> <Tab> <SID>WolframGetTab()
+    endif
 augroup END
 
 command! WolframRefreshGetPaths call s:RefreshWolframGetPaths(1)
@@ -333,7 +356,8 @@ function! s:CurateWolframRuntimePaths(paths) abort
 endfunction
 
 function! s:BuildWolframRgCommand(pattern, paths, color_mode) abort
-    let l:cmd = 'rg --column --line-number --no-heading --smart-case --color=' . a:color_mode . ' --glob "*.m" --glob "*.wl" ' . shellescape(a:pattern)
+    let l:cmd = 'rg --column --line-number --no-heading --smart-case --color=' . a:color_mode
+        \ . ' --glob "*.{m,wl,wls,wlt,mt}" ' . shellescape(a:pattern)
 
     for l:path in a:paths
         let l:cmd .= ' ' . shellescape(l:path)
@@ -345,7 +369,7 @@ endfunction
 function! s:BuildWolframSymbolRgCommand(paths) abort
     let l:pattern = '^\s*([A-Za-z$`][A-Za-z0-9$`]*)(\s*::usage\s*=|\s*\[.*\]\s*(:=|=)|\s*(:=|=))'
     return ['rg', '--no-config', '--no-filename', '--no-line-number', '--color=never',
-        \ '--glob', '*.m', '--glob', '*.wl', '--only-matching', '--replace', '$1',
+        \ '--glob', '*.{m,wl,wls,wlt,mt}', '--only-matching', '--replace', '$1',
         \ '--', l:pattern] + a:paths
 endfunction
 
@@ -518,18 +542,16 @@ function! s:WolframCompletionSymbols(paths, verbose) abort
     if has_key(s:wolfram_symbol_jobs, l:cache_key)
         return []
     endif
-    if !has('job') || !executable('rg')
+    if !executable('rg')
         if a:verbose
-            echomsg 'Wolfram symbol completion needs Vim +job and ripgrep to build the cache'
+            echomsg 'Wolfram symbol completion needs ripgrep to build the cache'
         endif
         return []
     endif
     let l:output = tempname()
-    let l:job = job_start(s:BuildWolframSymbolRgCommand(a:paths), {
-        \ 'in_io': 'null', 'err_io': 'null', 'out_io': 'file', 'out_name': l:output,
-        \ 'exit_cb': function('s:SaveWolframSymbolScan', [l:cache_key, l:cache_file, l:output, a:verbose]),
-        \ })
-    if job_status(l:job) ==# 'fail'
+    let l:job = s:StartWolframJob(s:BuildWolframSymbolRgCommand(a:paths), l:output,
+        \ function('s:SaveWolframSymbolScan', [l:cache_key, l:cache_file, l:output, a:verbose]))
+    if l:job is v:null
         call delete(l:output)
         if a:verbose
             echomsg 'Could not start ripgrep for Wolfram symbol completion'
@@ -545,7 +567,11 @@ function! s:ClearWolframCompletionSymbols() abort
     let s:wolfram_symbol_jobs = {}
     let s:wolfram_completion_symbols = {}
     for l:job in l:jobs
-        call job_stop(l:job)
+        if has('nvim')
+            call jobstop(l:job)
+        else
+            call job_stop(l:job)
+        endif
     endfor
     for l:cache_file in glob(s:WolframCacheFile('wolfram-symbols-*.txt'), 0, 1)
         call delete(l:cache_file)
@@ -674,13 +700,8 @@ function! s:WolframBufferSymbols(prefix, ctx) abort
     return s:WolframPrefixSymbols(s:LoadWolframCompletionSymbols(keys(l:names)), a:prefix)
 endfunction
 
-function! s:WolframAsyncompleteCompletor(scope, opt, ctx) abort
-    let l:kw = matchstr(a:ctx['typed'], '[$[:alnum:]`]\+$')
-    let l:kwlen = len(l:kw)
-    if l:kwlen < get(a:opt, 'min_chars', 0)
-        return
-    endif
-
+function! DotfilesWolframSymbolMatches(scope, kw, ctx) abort
+    let l:kw = a:kw
     if a:scope ==# 'buffer'
         let l:matches = map(s:WolframBufferSymbols(l:kw, a:ctx), '{"word": v:val, "menu": "[file]"}')
     else
@@ -695,8 +716,15 @@ function! s:WolframAsyncompleteCompletor(scope, opt, ctx) abort
             let l:matches = map(l:system, '{"word": l:qualifier . v:val, "menu": "[System`]"}') + l:matches
         endif
     endif
+    return l:matches
+endfunction
 
-    call asyncomplete#complete(a:opt['name'], a:ctx, a:ctx['col'] - l:kwlen, l:matches)
+function! s:WolframAsyncompleteCompletor(scope, opt, ctx) abort
+    let l:kw = matchstr(a:ctx.typed, '[$[:alnum:]`]\+$')
+    if strlen(l:kw) >= get(a:opt, 'min_chars', 0)
+        let l:matches = DotfilesWolframSymbolMatches(a:scope, l:kw, a:ctx)
+        call asyncomplete#complete(a:opt.name, a:ctx, a:ctx.col - strlen(l:kw), l:matches)
+    endif
 endfunction
 
 function! s:WolframRgLineToLocation(line) abort
