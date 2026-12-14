@@ -246,6 +246,17 @@ sync_codex_profile() {
         "$source" "$CODEX_HOME/dotfiles.config.toml"
 }
 
+link_firefox_styles() {
+    local name=$1 profile
+    profile=$(python3 "$SCRIPT_DIR/scripts/lib/firefox-profile.py" --print-path "$name")
+    link_file "$DOTFILES_DIR/config/firefox/maths/userChrome.css" \
+              "$profile/chrome/userChrome.css" "Firefox $name toolbar and notifications"
+    if [[ "$name" == maths ]]; then
+        link_file "$DOTFILES_DIR/config/firefox/maths/userContent.css" \
+                  "$profile/chrome/userContent.css" "Firefox maths New Tab shortcuts"
+    fi
+}
+
 # =============================================================================
 # SETUP: profile selection 
 # =============================================================================
@@ -267,7 +278,7 @@ while (( $# )); do
             BOOTSTRAP_PROFILE=$1
             profile_seen=1
             ;;
-        --codex|--fontconfig|--neovim|--user-dirs) LINK_OPTIONS+=("$1") ;;
+        --codex|--firefox-maths|--firefox-personal|--fontconfig|--neovim|--user-dirs) LINK_OPTIONS+=("$1") ;;
         -h|--help)
             cat <<'EOF'
 Usage: makesymlinks.sh [PROFILE] [--dry] [--clean] [LINK OPTIONS]
@@ -277,6 +288,8 @@ Options may appear before or after the profile.
   --dry          inspect without changing files or permissions
   --clean        remove matching repository symlinks for the selected profile
   --codex        sync host-local Codex preferences (preserved by --clean)
+  --firefox-maths link toolbar and New Tab CSS into the existing Firefox maths profile
+  --firefox-personal link toolbar CSS into the existing Firefox personal profile
   --fontconfig   include font configuration
   --neovim       include Neovim configuration
   --user-dirs    include XDG user directory configuration
@@ -314,6 +327,8 @@ DO_NEOVIM=1
 DO_TREE_SITTER=1  # bootstrap-only tool install flag; kept here for profile parity
 DO_LEAF=1
 DO_CODEX=1
+DO_FIREFOX_MATHS=0
+DO_FIREFOX_PERSONAL=0
 
 case "$BOOTSTRAP_PROFILE" in
     desktop)
@@ -396,6 +411,8 @@ DO_USER_DIRS=0
 for option in "${LINK_OPTIONS[@]}"; do
     case "$option" in
         --codex) DO_CODEX=1 ;;
+        --firefox-maths) DO_FIREFOX_MATHS=1 ;;
+        --firefox-personal) DO_FIREFOX_PERSONAL=1 ;;
         --fontconfig) DO_FONTCONFIG=1 ;;
         --neovim) DO_NEOVIM=1 ;;
         --user-dirs) DO_USER_DIRS=1 ;;
@@ -496,6 +513,14 @@ fi
 # =============================================================================
 # SECTION 04: XDG configs under ~/.config
 # =============================================================================
+
+if (( DO_FIREFOX_MATHS )); then
+    link_firefox_styles maths
+fi
+
+if (( DO_FIREFOX_PERSONAL )); then
+    link_firefox_styles personal
+fi
 
 if (( DO_FONTCONFIG )); then
     ensure_dir "$XDG_CONFIG_HOME/fontconfig"

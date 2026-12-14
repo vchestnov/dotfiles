@@ -218,6 +218,76 @@ if find "$tmp_dir/symlink-home" -mindepth 1 -print -quit | grep -q .; then
     fail 'makesymlinks --dry created configuration directories'
 fi
 
+# Firefox CSS is optional and resolves the named profile without launching it.
+firefox_root="$tmp_dir/firefox profiles"
+firefox_chrome="$firefox_root/math profile/chrome"
+personal_chrome="$firefox_root/personal/chrome"
+firefox_styles=(userContent.css userChrome.css)
+mkdir -p "$firefox_root/math profile" "$firefox_root/personal"
+cat > "$firefox_root/profiles.ini" <<'EOF'
+[Profile0]
+Name=maths
+IsRelative=1
+Path=math profile
+
+[Profile1]
+Name=personal
+IsRelative=1
+Path=personal
+EOF
+FIREFOX_PROFILE_ROOT="$firefox_root" DOTFILES_DIR="$repo_dir" \
+    "$repo_dir/makesymlinks.sh" nothing --firefox-maths --dry > "$tmp_dir/firefox-dry.out"
+[[ ! -e "$firefox_chrome" ]] || fail 'Firefox CSS dry-run created a chrome directory'
+mkdir "$firefox_chrome"
+for style in "${firefox_styles[@]}"; do
+    grep -Fq -- "$repo_dir/config/firefox/maths/$style -> $firefox_chrome/$style" "$tmp_dir/firefox-dry.out" \
+        || fail "Firefox CSS dry-run did not resolve the maths profile for $style"
+    printf '/* existing local %s */\n' "$style" > "$firefox_chrome/$style"
+done
+FIREFOX_PROFILE_ROOT="$firefox_root" DOTFILES_DIR="$repo_dir" \
+    "$repo_dir/makesymlinks.sh" nothing --firefox-maths > "$tmp_dir/firefox-link.out"
+for style in "${firefox_styles[@]}"; do
+    [[ -L "$firefox_chrome/$style" && "$(readlink -- "$firefox_chrome/$style")" == "$repo_dir/config/firefox/maths/$style" ]] \
+        || fail "Firefox maths $style was not linked"
+done
+[[ ! -e "$personal_chrome" ]] || fail 'Firefox maths CSS changed the personal profile'
+FIREFOX_PROFILE_ROOT="$firefox_root" DOTFILES_DIR="$repo_dir" \
+    "$repo_dir/makesymlinks.sh" nothing --firefox-personal --dry > "$tmp_dir/firefox-personal-dry.out"
+grep -Fq -- "$repo_dir/config/firefox/maths/userChrome.css -> $personal_chrome/userChrome.css" "$tmp_dir/firefox-personal-dry.out" \
+    || fail 'Firefox CSS dry-run did not resolve the personal profile'
+[[ ! -e "$personal_chrome" ]] || fail 'Firefox personal CSS dry-run created a chrome directory'
+mkdir "$personal_chrome"
+printf '/* personal toolbar */\n' > "$personal_chrome/userChrome.css"
+printf '/* personal page styles */\n' > "$personal_chrome/userContent.css"
+FIREFOX_PROFILE_ROOT="$firefox_root" DOTFILES_DIR="$repo_dir" \
+    "$repo_dir/makesymlinks.sh" nothing --firefox-personal > "$tmp_dir/firefox-personal-link.out"
+[[ -L "$personal_chrome/userChrome.css" && "$(readlink -- "$personal_chrome/userChrome.css")" == "$repo_dir/config/firefox/maths/userChrome.css" ]] \
+    || fail 'Firefox personal toolbar CSS was not linked'
+FIREFOX_PROFILE_ROOT="$firefox_root" DOTFILES_DIR="$repo_dir" \
+    "$repo_dir/makesymlinks.sh" nothing --firefox-personal --clean > "$tmp_dir/firefox-personal-clean.out"
+[[ ! -e "$personal_chrome/userChrome.css" && ! -L "$personal_chrome/userChrome.css" ]] \
+    || fail 'Firefox personal cleanup left toolbar CSS in place'
+personal_backups=("$personal_chrome/userChrome.css".bak.*)
+[[ ${#personal_backups[@]} -eq 1 && -f "${personal_backups[0]}" ]] \
+    || fail 'Firefox personal cleanup did not preserve the toolbar CSS backup'
+grep -Fxq '/* personal toolbar */' "${personal_backups[0]}" \
+    || fail 'Firefox personal toolbar CSS backup lost its contents'
+[[ ! -L "$personal_chrome/userContent.css" ]] && grep -Fxq '/* personal page styles */' "$personal_chrome/userContent.css" \
+    || fail 'Firefox personal CSS changed the page styles'
+[[ -L "$firefox_chrome/userChrome.css" && -L "$firefox_chrome/userContent.css" ]] \
+    || fail 'Firefox personal cleanup changed the maths profile'
+FIREFOX_PROFILE_ROOT="$firefox_root" DOTFILES_DIR="$repo_dir" \
+    "$repo_dir/makesymlinks.sh" nothing --firefox-maths --clean > "$tmp_dir/firefox-clean.out"
+for style in "${firefox_styles[@]}"; do
+    firefox_target="$firefox_chrome/$style"
+    [[ ! -e "$firefox_target" && ! -L "$firefox_target" ]] || fail "Firefox CSS cleanup left $style in place"
+    firefox_backups=("$firefox_target".bak.*)
+    [[ ${#firefox_backups[@]} -eq 1 && -f "${firefox_backups[0]}" ]] \
+        || fail "Firefox CSS cleanup did not preserve the $style backup"
+    grep -Fxq "/* existing local $style */" "${firefox_backups[0]}" \
+        || fail "Firefox $style backup lost its contents"
+done
+
 # Inspection must not change source permissions, even when a script needs chmod.
 mkdir -p "$tmp_dir/symlink-assets/scripts"
 printf '#!/usr/bin/env bash\n' > "$tmp_dir/symlink-assets/scripts/example"

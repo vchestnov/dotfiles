@@ -57,10 +57,17 @@ def find_profile(name, roots):
 
 
 def main():
-    if len(sys.argv) < 2:
+    arguments = sys.argv[1:]
+    print_path = arguments[:1] == ["--print-path"]
+    if print_path:
+        arguments = arguments[1:]
+    if not arguments or (print_path and len(arguments) != 1):
         raise ValueError("expected a profile name followed by optional Firefox arguments")
-    profile = find_profile(sys.argv[1], profile_roots())
-    os.execvp("firefox", ["firefox", "--profile", str(profile), *sys.argv[2:]])
+    profile = find_profile(arguments[0], profile_roots())
+    if print_path:
+        print(profile)
+        return
+    os.execvp("firefox", ["firefox", "--profile", str(profile), *arguments[1:]])
 
 
 if __name__ == "__main__":

@@ -67,6 +67,15 @@ class FirefoxProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "directory is missing"):
             find_profile("personal", [self.root])
 
+    def test_print_path_resolves_display_name_without_launching_firefox(self):
+        self.modern_profiles([("personal", "random.maths"), ("maths", "random.Profile 1")])
+        result = subprocess.run(
+            ["/usr/bin/python3", str(repo / "scripts/lib/firefox-profile.py"),
+             "--print-path", "maths"],
+            env=dict(os.environ, FIREFOX_PROFILE_ROOT=str(self.root), PATH=""),
+            cwd="/tmp", text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout, str(self.root / "random.Profile 1") + "\n")
+
     def test_symlinked_launchers_forward_arguments_to_the_correct_profile(self):
         self.modern_profiles([("personal", "random.maths"), ("maths", "random.Profile 1")])
         launchers = self.root / "bin"

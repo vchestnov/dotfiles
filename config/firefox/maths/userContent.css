@@ -1,0 +1,12 @@
+/* Keep the maths profile's first three New Tab shortcuts in one centered row. */
+@-moz-document url("about:newtab"), url("about:home") {
+  .top-sites-list {
+    grid-template-columns: repeat(2, auto) !important;
+    justify-content: center !important;
+  }
+
+  /* Hide extra tiles without deleting saved shortcuts or bookmarks. */
+  .top-sites-list > .top-site-outer:nth-of-type(n + 3) {
+    display: none !important;
+  }
+}

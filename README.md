@@ -246,6 +246,16 @@ This repo reflects my preferences; it is not intended to be a universal solution
   Profile directories and browser data stay outside Git. Snap, native, and XDG
   profile locations are searched; set `FIREFOX_PROFILE_ROOT` to the directory
   containing `profiles.ini` and/or `Profile Groups` to select one installation.
+- `./makesymlinks.sh nothing --firefox-maths` links the styles in
+  `config/firefox/maths/` into the existing `maths` Firefox profile.
+  `userChrome.css` auto-hides the address bar and shows it while a tab notification
+  is open, giving the notification its own row. `userContent.css` centers the
+  visible New Tab shortcuts. `./makesymlinks.sh nothing --firefox-personal`
+  links the same `userChrome.css` into the existing `personal` profile.
+  Existing CSS files are backed up.
+  Enable `toolkit.legacyUserProfileCustomizations.stylesheets` in that profile's
+  `about:config`, then restart Firefox. Use `--dry` to inspect or `--clean` to
+  remove the links. Browser profiles and their settings stay outside Git.
 - `monitor on` detects the connected external screen and enables it above the
   laptop. It prefers `3440x1440`, then `1920x1080`, then the monitor's preferred
   mode. `monitor off` disables external outputs. All commands configure only
