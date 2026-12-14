@@ -93,9 +93,35 @@ function! ReplH(first, ...) abort
     wincmd p
 endfunction
 
-command! -nargs=* Repl call ReplV(<q-args>)
-command! -nargs=* ReplV call ReplV(<f-args>)
-command! -nargs=* ReplH call ReplH(<f-args>)
+let s:repl_size_prefix = '^\d\+\%(\s\+\|$\)'
+
+function! s:RunRepl(Open, args) abort
+    let l:prefix = matchstr(a:args, s:repl_size_prefix)
+    if str2nr(l:prefix) > 0
+        call a:Open(trim(l:prefix), strpart(a:args, strlen(l:prefix)))
+    else
+        call a:Open(a:args)
+    endif
+endfunction
+
+function! s:CompleteRepl(lead, line, cursor) abort
+    let l:line = strpart(a:line, 0, a:cursor)
+    let l:args = strpart(l:line, matchend(l:line, '\C\<Rep\%[l][VH]\?\s\+'))
+    let l:prefix = matchstr(l:args, s:repl_size_prefix)
+    if str2nr(l:prefix) > 0
+        if l:prefix ==# a:lead
+            return []
+        endif
+        let l:args = strpart(l:args, strlen(l:prefix))
+    endif
+
+    " Use Vim's :! completion for executables and then for filename arguments.
+    return map(getcompletion('!' . l:args, 'cmdline', 1), 'fnameescape(v:val)')
+endfunction
+
+command! -nargs=* -complete=customlist,<SID>CompleteRepl Repl call <SID>RunRepl(function('ReplV'), <q-args>)
+command! -nargs=* -complete=customlist,<SID>CompleteRepl ReplV call <SID>RunRepl(function('ReplV'), <q-args>)
+command! -nargs=* -complete=customlist,<SID>CompleteRepl ReplH call <SID>RunRepl(function('ReplH'), <q-args>)
 
 " REPL interaction key bindings:
 " - F1 sends the current paragraph or visual selection

@@ -101,6 +101,7 @@ call s:SourceConfig('buffers.vim')
 call s:SourceConfig('fzf.vim')
 call s:SourceConfig('wolfram.vim')
 call s:SourceConfig('slime.vim')
+call s:SourceConfig('completion/cmdline.vim')
 call s:SourceConfig('completion/supertab.vim')
 call s:SourceConfig('completion/asyncomplete.vim')
 
@@ -138,10 +139,6 @@ endif
 "   SuperTab drives normal completion via <Tab>;
 "   asyncomplete is triggered with <C-Space> for LSP suggestions
 set completeopt=menuone,noselect,nearest
-set wildmenu
-set wildmode=full
-" less priority in filename completion and file lookups
-set suffixes+=.bak,~,.swp,.o,.obj,.pyc
 
 " Popup-menu navigation with ctrl-j/k
 inoremap <expr> <C-j> pumvisible() ? "\<C-n>" : "\<C-j>"
