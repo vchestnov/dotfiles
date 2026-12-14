@@ -3,6 +3,10 @@
 model = "gpt-6.1-sol"
 model_reasoning_effort = "xhigh"
 
+[sandbox_workspace_write]
+# Wolfram RunProcess creates stdout and stderr files here. Codex expands ~/.
+writable_roots = ["~/.Wolfram/ApplicationData/ProcessLink/Streams"]
+
 [tui]
 vim_mode_default = true
 status_line = ["model-with-reasoning", "current-dir", "context-used", "weekly-limit", "five-hour-limit", "used-tokens"]

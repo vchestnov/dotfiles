@@ -161,6 +161,23 @@ Changes saved through Codex stay local. Copy only preferences you want to share
 back into the repository template. The selected profile overrides matching base
 settings; project configuration and explicit CLI flags can override the profile.
 
+In workspace-write mode, the shared profile allows Mathematica's `RunProcess`
+to write under `~/.Wolfram/ApplicationData/ProcessLink/Streams`. Codex resolves
+`~/` against the home directory on the machine running the tests. If a machine
+already has a custom writable roots list, include the Wolfram entry alongside
+its existing paths in the local `dotfiles.config.toml`.
+
+An open chat keeps its active sandbox. Codex 0.174 can also restore the saved
+writable roots when resuming. To update an older chat, let its current turn
+finish, quit that Codex client, and resume the chat with `--add-dir`.
+
+```sh
+command codex resume --profile dotfiles \
+  --add-dir "$HOME/.Wolfram/ApplicationData/ProcessLink/Streams" SESSION_ID
+```
+
+Run `/status` in the resumed chat to check the active writable roots.
+
 Each machine keeps its own `config.toml`, writable `dotfiles.config.toml`, defaults
 snapshot, project trust records, login credentials, rules, sessions, history,
 caches, and other runtime state. `~/.codex` stays local. Log in separately on each machine.
