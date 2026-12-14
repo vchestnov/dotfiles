@@ -103,6 +103,49 @@ Validate profile resolution and safety rules without installing anything:
 bash tests/bootstrap_cli.sh
 ```
 
+### Mathematica terminal editing
+
+The desktop and server profiles link `math-tui` into `~/.local/bin`. Run it
+in a terminal or use `:ReplV math-tui` in Vim or Neovim. You can also run
+`./scripts/math-tui` from this checkout or pass its absolute path to `:ReplV`.
+
+- **Tab** completes built-ins, session variables, and symbols from loaded
+  packages. Exact and prefix matches come first, and accepted completions
+  gain a boost that decays over time. If there is no prefix match, Tab tries
+  fuzzy matching, so `LP3` can find `ListPlot3D`.
+- The drop-down shows the selected symbol's context and a usage hint when
+  available. Use Tab, Shift-Tab, or the arrow keys to cycle. Enter accepts the
+  selection, and Esc restores the draft. Short terminal splits show one row.
+- **Tab inside a function call** also suggests options for common built-ins.
+  For example, complete `PlotSty` to `PlotStyle ->` inside `Plot[...]`.
+- **Tab inside `Get["…"]`** completes paths using the kernel's working
+  directory and ordered `$Path`. An explicit `./` or `../` uses the working
+  directory. When a filename exists in several search roots, choosing a later
+  copy inserts its absolute path.
+- **Tab inside `Needs["…"]`** suggests loadable package contexts from
+  `$Path` and the local paclet registry, including entries from kernel startup.
+- **Ctrl-R** searches native command history. Type a substring and press
+  Ctrl-R again for an older match. Enter brings the match into the editor,
+  and Esc returns to the original draft.
+- The prompt highlights matching brackets, system symbols, numbers, strings,
+  and comments. Set `NO_COLOR=1` for plain input.
+
+The hooks are enabled for the tested Linux x86-64 Mathematica 14.3 terminal
+library. Other builds start plain `math` with a diagnostic.
+The first launch uses a C++20 compiler to build the hooks. The shared cache in
+`${XDG_CACHE_HOME:-$HOME/.cache}/math-tui` holds the hooks, system symbols,
+built-in options, and usage hints. A background worker prepares built-in
+hints from Wolfram's installed reference catalog. Hints for symbols already
+loaded when the kernel starts are saved during idle time and reused while
+their help text matches. Packages added to `$Path` are discoverable through
+`Needs` completion, and their symbols become available after loading them.
+The completion usage file under
+`${XDG_STATE_HOME:-$HOME/.local/state}/math-tui` stores qualified names and
+their usage weights. Each kernel keeps its own symbol index, working directory,
+and search path. A `$Post` hook refreshes them after evaluation and chains the
+setting in effect at startup. Assigning a new `$Post` during the session
+replaces that hook.
+
 ### AMFlow 2.0
 
 AMFlow is included in the scientific components and can also be updated on its own:

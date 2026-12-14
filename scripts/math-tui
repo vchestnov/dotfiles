@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+fail() {
+    printf 'math-tui: %s\n' "$*" >&2
+    exit 1
+}
+
+if [[ ${1:-} == --help ]]; then
+    printf '%s\n' 'Usage: math-tui [math arguments]' \
+        'Add completion, syntax highlighting, and Ctrl-R history search to the native Mathematica 14.3 Linux terminal.' \
+        'Set MATH_TUI_KERNEL to select the Wolfram executable, or NO_COLOR to disable colors.'
+    exit 0
+fi
+
+kernel=$(type -P -- "${MATH_TUI_KERNEL:-math}") || fail 'math was not found. Set MATH_TUI_KERNEL to the Wolfram executable.'
+kernel=$(realpath -- "$kernel")
+if [[ ! -t 0 || ! -t 1 || ${TERM:-dumb} == dumb ]]; then
+    exec "$kernel" "$@"
+fi
+for argument in "$@"; do
+    case $argument in
+        -activate|-mathlink|-noprompt|-rawterm|-script|-wstp) exec "$kernel" "$@" ;;
+    esac
+done
+
+case $kernel in
+    */Executables/*) installation=${kernel%/Executables/*} ;;
+    */SystemFiles/Kernel/Binaries/*/WolframKernel) installation=${kernel%/SystemFiles/*} ;;
+    *) installation='' ;;
+esac
+term_library="$installation/SystemFiles/Libraries/Linux-x86-64/libterm.so"
+# The hooks use private object layouts from this exact Wolfram build.
+supported_term_hash=251b34bc76effbe9e89881523a1862f07764ba0c64fbbb8902b137cbe8997504
+term_hash=''
+if [[ -n $installation && -r $term_library ]]; then
+    term_hash=$(sha256sum < "$term_library")
+fi
+if [[ ${term_hash%% *} != "$supported_term_hash" ]]; then
+    printf 'math-tui: this Wolfram terminal build is unsupported. Starting plain math.\n' >&2
+    exec "$kernel" "$@"
+fi
+
+script=$(realpath -- "${BASH_SOURCE[0]}")
+source_file="${script%/*}/lib/math-tui.cpp"
+completion_file="${script%/*}/lib/math-tui-completion.hpp"
+wolfram_file="${script%/*}/lib/math-tui.wl"
+source_hash=$(cat -- "$source_file" "$completion_file" | sha256sum)
+wolfram_hash=$(sha256sum < "$wolfram_file")
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/math-tui/$supported_term_hash"
+library="$cache/${source_hash%% *}.so"
+symbols="$cache/system-symbols"
+options="$cache/system-options-${wolfram_hash%% *}"
+hints="$cache/system-hints-${wolfram_hash%% *}"
+(umask 077; mkdir -p -- "$cache")
+
+temporary=''
+trap 'if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi' EXIT
+if [[ ! -s $library ]]; then
+    compiler=${CXX:-c++}
+    command -v -- "$compiler" >/dev/null || fail 'a C++ compiler is required to build the terminal hooks.'
+    temporary=$(mktemp -- "$cache/library.XXXXXXXX")
+    "$compiler" -std=c++20 -O2 -Wall -Wextra -Wpedantic -fPIC -shared \
+        "$source_file" -o "$temporary" -ldl || fail 'could not build the terminal hooks.'
+    mv -fT -- "$temporary" "$library"
+    temporary=''
+fi
+if [[ ! -s $symbols ]]; then
+    temporary=$(mktemp -- "$cache/symbols.XXXXXXXX")
+    "$kernel" -noinit -noprompt -run \
+        'WriteString[First[$Output], StringRiffle[Names["System`*"], "\n"], "\n"]; Quit[]' \
+        </dev/null > "$temporary" || fail 'could not query Wolfram system symbols.'
+    grep -qx Integrate "$temporary" || fail 'the kernel returned an invalid symbol list.'
+    mv -fT -- "$temporary" "$symbols"
+    temporary=''
+fi
+if [[ ! -s $options ]]; then
+    temporary=$(mktemp -- "$cache/options.XXXXXXXX")
+    if MATH_TUI_WOLFRAM="$wolfram_file" MATH_TUI_OPTIONS_OUTPUT="$temporary" \
+        "$kernel" -noinit -noprompt -nopaclet -nostartuppaclets -run \
+        'Get[Environment["MATH_TUI_WOLFRAM"]]; MathTUI`Private`systemOptions[]; Quit[]' \
+        </dev/null >/dev/null && grep -Eq $'^System`Plot\t([^\t]*,)?PlotRange[,\t]' "$temporary"; then
+        mv -fT -- "$temporary" "$options"
+    else
+        printf 'math-tui: could not read Wolfram system options. Option suggestions are unavailable.\n' >&2
+        rm -f -- "$temporary"
+        options=''
+    fi
+    temporary=''
+fi
+
+# Keep the reference worker off the interactive kernel's controlling terminal.
+if [[ ! -s $hints && -r $installation/SystemFiles/Kernel/TextResources/English/Usage.m ]]; then
+    (
+        umask 077
+        exec {lock_fd}>"$cache/system-hints.lock"
+        flock -n "$lock_fd" || exit 0
+        [[ ! -s $hints ]] || exit 0
+        temporary=$(mktemp -- "$cache/hints.XXXXXXXX")
+        if MATH_TUI_WOLFRAM="$wolfram_file" MATH_TUI_HINTS_OUTPUT="$temporary" \
+            setsid --wait "$kernel" -noinit -noprompt -nopaclet -nostartuppaclets -run \
+            'Get[Environment["MATH_TUI_WOLFRAM"]]; MathTUI`Private`systemHints[]; Quit[]' \
+            && grep -q $'^System`Integrate\t.' "$temporary"; then
+            mv -fT -- "$temporary" "$hints"
+            temporary=''
+        fi
+    ) </dev/null >/dev/null 2>&1 &
+fi
+
+# The loader splits LD_PRELOAD on spaces and colons even inside path names.
+exec {hook_fd}< "$library"
+unset MATH_TUI_PARENT_PRELOAD
+if [[ -v LD_PRELOAD ]]; then
+    export MATH_TUI_PARENT_PRELOAD="$LD_PRELOAD"
+fi
+export MATH_TUI_BINARY="$installation/SystemFiles/Kernel/Binaries/Linux-x86-64/WolframKernel"
+export MATH_TUI_TERM_LIBRARY="$term_library" MATH_TUI_SYMBOLS="$symbols"
+export MATH_TUI_WOLFRAM="$wolfram_file" MATH_TUI_OPTIONS="$options"
+export MATH_TUI_SYSTEM_HINTS="$hints" MATH_TUI_STARTUP_CACHE="$cache"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/math-tui"
+unset MATH_TUI_USAGE
+if (umask 077; mkdir -p -- "$state") 2>/dev/null; then
+    export MATH_TUI_USAGE="$state/completion-usage"
+fi
+export LD_PRELOAD="/proc/self/fd/$hook_fd${LD_PRELOAD:+:$LD_PRELOAD}"
+exec "$kernel" "$@" -run 'Get[Environment["MATH_TUI_WOLFRAM"]]; MathTUI`Private`install[];'
