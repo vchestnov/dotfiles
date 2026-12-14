@@ -9,11 +9,12 @@ log_dir="${WOLFRAM_LSP_LOG_DIR:-}"
 
 build_run_expr() {
     local escaped_log_dir=$1
+    local tag_exclusions='{"SuspiciousSessionSymbol", "UppercasePattern"}'
     local wl_statements=(
         'Needs["LSPServer`"]'
-        'SetOptions[CodeInspector`CodeInspectCST, "TagExclusions" -> {"SuspiciousSessionSymbol"}]'
-        'SetOptions[CodeInspector`CodeInspectAgg, "TagExclusions" -> {"SuspiciousSessionSymbol"}]'
-        'SetOptions[CodeInspector`CodeInspectAST, "TagExclusions" -> {"SuspiciousSessionSymbol"}]'
+        "SetOptions[CodeInspector\`CodeInspectCST, \"TagExclusions\" -> $tag_exclusions]"
+        "SetOptions[CodeInspector\`CodeInspectAgg, \"TagExclusions\" -> $tag_exclusions]"
+        "SetOptions[CodeInspector\`CodeInspectAST, \"TagExclusions\" -> $tag_exclusions]"
     )
     local run_expr
 
