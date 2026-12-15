@@ -33,7 +33,7 @@
     "soft/rationalizeroots",
     "soft/Effortless",
     "dev/spqr/landau/math/codes",
-    "soft/Singular",
+    "soft/singular",
     "soft/MultivariateApart",
     "soft/Subtropica",
     "soft/blade",
