@@ -41,6 +41,10 @@ register_component fonts \
     --method 'apt/system' \
     --sudo true
 
+register_component nerd-fonts \
+    --installer install_nerd_fonts --file fonts.sh \
+    --method 'pinned user-local font'
+
 register_component desktop-tools \
     --installer install_desktop_tools --file desktop-tools.sh \
     --method 'apt/system' \

@@ -50,7 +50,14 @@ grep -q '(no components selected)' "$tmp_dir/nothing.out" || fail 'nothing profi
 for profile in desktop server; do
     grep -q '^  leaf[[:space:]]\+pinned upstream binary$' "$tmp_dir/$profile.out" \
         || fail "$profile profile must include sudo-free Leaf"
+    grep -q '^  nerd-fonts[[:space:]]\+pinned user-local font$' "$tmp_dir/$profile.out" \
+        || fail "$profile profile must include sudo-free Nerd Fonts"
 done
+
+run_plan nerd-fonts-skipped server --skip nerd-fonts
+if grep -q '^  nerd-fonts[[:space:]]' "$tmp_dir/nerd-fonts-skipped.out"; then
+    fail 'Nerd Fonts could not be skipped on a headless server'
+fi
 
 run_plan leaf-only nothing --only leaf
 grep -q '^  leaf[[:space:]]\+pinned upstream binary$' "$tmp_dir/leaf-only.out" \
@@ -385,6 +392,7 @@ grep -q '^selected_components=$' "$tmp_dir/empty-run/state/bootstrap/last-run" \
 
 bash "$repo_dir/tests/bootstrap_runner.sh"
 bash "$repo_dir/tests/bootstrap_cli_tools.sh"
+bash "$repo_dir/tests/nerd_fonts_installer.sh"
 bash "$repo_dir/tests/graph_easy_installer.sh"
 bash "$repo_dir/tests/ssh_agent.sh"
 bash "$repo_dir/tests/lsp_installers.sh"

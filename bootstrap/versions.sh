@@ -3,6 +3,8 @@ set -Eeuo pipefail
 
 # Central release defaults. Git-based scientific projects intentionally track
 # their configured upstream branch; release-only dependencies remain explicit.
+: "${NERD_FONT_VERSION:=3.4.0}"
+: "${NERD_FONT_SHA256:=f0f624d9b474bea1662cf7e862d44aebe1ae1f6c7f9cb7a0ca5d0e5ac9561c60}"
 : "${JULIA_VERSION:=1.12.6}"
 : "${PYSECDEC_VERSION:=1.6.6}"
 : "${GMP_VERSION:=6.3.0}"

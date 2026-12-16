@@ -11,6 +11,18 @@ end
 local function check()
   vim.o.verbose = 0
   vim.api.nvim_exec_autocmds('VimEnter', {})
+  vim.cmd.colorscheme 'molokai'
+  local fill = vim.api.nvim_get_hl(0, { name = 'TabLineFill', link = false })
+  for _, group in ipairs { 'MiniTablineCurrent', 'MiniTablineVisible' } do
+    local label = vim.api.nvim_get_hl(0, { name = group, link = false })
+    assert(label.fg and label.fg ~= (label.bg or fill.bg), group .. ' must have a visible foreground')
+  end
+  assert(require('mini.tabline').config.show_icons == vim.g.have_nerd_font)
+  if vim.g.have_nerd_font then
+    local glyph = require('nvim-web-devicons').get_icon 'probe.lua'
+    assert(glyph == require('mini.icons').get('file', 'probe.lua') and vim.fn.char2nr(glyph) > 127)
+  end
+
   local source = write('sample.m', {
     '(* ::Section:: *)',
     '(*Example*)',

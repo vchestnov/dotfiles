@@ -90,8 +90,10 @@ P.S. You can delete this when you're done too. It's your config now! :)
 vim.g.mapleader = ' '
 vim.g.maplocalleader = ' '
 
--- Set to true if you have a Nerd Font installed and selected in the terminal
-vim.g.have_nerd_font = false
+-- Use v:false before startup for a terminal without Nerd Font glyphs.
+if vim.g.have_nerd_font == nil then
+  vim.g.have_nerd_font = true
+end
 
 local config_file = vim.uv.fs_realpath(debug.getinfo(1, 'S').source:sub(2))
 local shared_vim = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(config_file))) .. '/vim'
@@ -535,7 +537,36 @@ require('lazy').setup({
     dependencies = { 'nvim-lua/plenary.nvim', { 'MunifTanjim/nui.nvim', commit = '10fc361835c856ba4233ef5ea135b919bf3dce97' } },
     cmd = 'Neotree',
     keys = { { '\\', '<Cmd>Neotree reveal<CR>', desc = 'Reveal file in tree' } },
-    opts = { close_if_last_window = true, filesystem = { window = { mappings = { ['\\'] = 'close_window' } } } },
+    opts = {
+      close_if_last_window = true,
+      filesystem = { window = { mappings = { ['\\'] = 'close_window' } } },
+      default_component_configs = not vim.g.have_nerd_font and {
+        indent = { indent_marker = '|', last_indent_marker = '`', expander_collapsed = '>', expander_expanded = 'v' },
+        icon = {
+          folder_closed = '+',
+          folder_open = '-',
+          folder_empty = '+',
+          folder_empty_open = '-',
+          default = ' ',
+          selected = '[x]',
+          provider = function(icon) return icon end,
+        },
+        diagnostics = { symbols = { error = 'E', warn = 'W', info = 'I', hint = 'H' } },
+        git_status = {
+          symbols = {
+            added = '+',
+            deleted = 'D',
+            modified = 'M',
+            renamed = 'R',
+            untracked = '?',
+            ignored = 'I',
+            unstaged = '~',
+            staged = 'S',
+            conflict = '!',
+          },
+        },
+      } or nil,
+    },
   },
 
   -- NOTE: Plugins can also be configured to run Lua code when they are loaded.
@@ -559,8 +590,8 @@ require('lazy').setup({
     ---@type wk.Opts
     ---@diagnostic disable-next-line: missing-fields
     opts = {
-      -- delay between pressing a key and opening which-key (milliseconds)
-      delay = 0,
+      -- Give quick key sequences 500 ms before opening the hint panel.
+      delay = 500,
       icons = {
         mappings = vim.g.have_nerd_font,
         keys = {
@@ -643,9 +674,6 @@ require('lazy').setup({
         cond = function() return vim.fn.executable 'make' == 1 end,
       },
       { 'nvim-telescope/telescope-ui-select.nvim' },
-
-      -- Useful for getting pretty icons, but requires a Nerd Font.
-      { 'nvim-tree/nvim-web-devicons', enabled = vim.g.have_nerd_font },
     },
     config = function()
       local actions = require 'telescope.actions'
@@ -1312,6 +1340,13 @@ require('lazy').setup({
   { -- Collection of various small independent plugins/modules
     'nvim-mini/mini.nvim',
     config = function()
+      if vim.g.have_nerd_font then
+        local icons = require 'mini.icons'
+        icons.setup()
+        -- Neo-tree and Telescope use the nvim-web-devicons API.
+        icons.mock_nvim_web_devicons()
+      end
+
       -- Better Around/Inside textobjects
       --
       -- Examples:
@@ -1347,7 +1382,22 @@ require('lazy').setup({
       ---@diagnostic disable-next-line: duplicate-set-field
       statusline.section_location = function() return '%2l:%-2v' end
       require('mini.align').setup()
-      require('mini.tabline').setup { use_icons = vim.g.have_nerd_font }
+      require('mini.tabline').setup { show_icons = vim.g.have_nerd_font }
+
+      local function set_tabline_highlights()
+        local selected = vim.api.nvim_get_hl(0, { name = 'TabLineSel', link = false })
+        local normal = vim.api.nvim_get_hl(0, { name = 'Normal', link = false })
+        -- A bold-only TabLineSel can inherit an invisible foreground from TabLineFill.
+        selected.fg = selected.fg or normal.fg
+        selected.ctermfg = selected.ctermfg or normal.ctermfg
+        vim.api.nvim_set_hl(0, 'MiniTablineCurrent', selected)
+        vim.api.nvim_set_hl(0, 'MiniTablineVisible', selected)
+      end
+      vim.api.nvim_create_autocmd('ColorScheme', {
+        group = vim.api.nvim_create_augroup('dotfiles-tabline', { clear = true }),
+        callback = set_tabline_highlights,
+      })
+      set_tabline_highlights()
 
       -- ... and there is more!
       --  Check out: https://github.com/nvim-mini/mini.nvim

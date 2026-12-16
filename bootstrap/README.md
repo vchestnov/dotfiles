@@ -131,6 +131,13 @@ Neovim is the default interactive editor. The `lsp` component installs the
 external language servers for either editor. Vim manages plugins with
 `:PlugInstall` and Neovim installs the plugins on first launch.
 
+## Nerd Font icons
+
+The `nerd-fonts` component installs the pinned Symbols Nerd Font Mono into
+`$XDG_DATA_HOME/fonts/nerd-fonts` without sudo. Both `desktop` and `server`
+include it. Run `./bootstrap.sh nothing --only nerd-fonts` to install it on its
+own. Over SSH, install the font on the machine running the terminal emulator.
+
 ## pySecDec
 
 Install with `./bootstrap.sh server --only pysecdec`. This optional component

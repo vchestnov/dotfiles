@@ -8,14 +8,14 @@ apply_profile() {
     case "$BOOTSTRAP_PROFILE" in
         desktop)
             defaults=(
-                core system-base fonts desktop-tools dwm tex gpg python-tools
+                core system-base fonts nerd-fonts desktop-tools dwm tex gpg python-tools
                 rust-tools tree-sitter zoxide eza dust tlrc duf procs leaf vim lsp neovim go git-lfs
                 science sage polymake singular macaulay2 openxm node email zettelkasten
             )
             ;;
         server)
             defaults=(
-                core rust-tools tree-sitter zoxide eza dust tlrc duf procs leaf vim lsp neovim go git-lfs
+                core nerd-fonts rust-tools tree-sitter zoxide eza dust tlrc duf procs leaf vim lsp neovim go git-lfs
                 science sage polymake openxm node
             )
             ;;
