@@ -69,6 +69,43 @@ Groups such as `science` and `desktop-apps` expand to concrete components. Keep 
 membership in `components.sh`. `--skip science` removes its members; it does not
 disable separately selected SageMath or polymake.
 
+## Scientific source branches
+
+Without an explicit ref, the shared Git helper preserves an existing checkout's
+current branch and configured upstream. It fetches only that upstream remote and
+merges by fast-forward. Local upstreams (for example `dev` tracking local `main`)
+remain local; bootstrap does not update the base branch or replace local commits.
+Detached checkouts and branches without an upstream are preserved with a warning.
+Divergence stops the update. Explicit release tags and branch overrides still
+select their requested refs. Dirty checkouts are left unchanged by the helper.
+
+Fresh FiniteFlow checkouts use `exp`; existing ones retain their selected branch.
+`FINITEFLOW_REPO_URL`, `FINITEFLOW_DEV_DIR`, and `FINITEFLOW_GIT_REF` configure a
+fork, source location, and explicit ref. When adopting a fork, change the existing
+checkout's remote deliberately first: bootstrap checks the URL and never rewrites
+it. Keep the original upstream remote available for reviewing future changes.
+The current FiniteFlow installer still rebuilds in its source tree and uninstalls
+the old version before building. Avoid selecting `finiteflow` for routine updates
+until that path has been migrated to a fresh cache build with preserved installs.
+
+The private `ff_ext_packages` checkout retains its local `dev` branch and commits.
+On a new machine, bootstrap creates `dev` tracking the cloned local base branch.
+Existing local commits must be transferred separately or pushed to a fork;
+recreating the branch name does not transfer the work. Override its source/ref with
+`FF_EXT_PACKAGES_REPO_URL` and `FF_EXT_PACKAGES_GIT_REF` when needed.
+
+The Mathematica interface for Singular is separate from the Singular executable:
+
+```sh
+./bootstrap.sh server --only singular-interface --dry-run
+./bootstrap.sh server --only singular-interface
+```
+
+This clones the private interface to `~/soft/singular`, matching the kernel's
+search path, without building libraries or updating other packages. `science-extra`
+selects it as a prerequisite. `SINGULAR_INTERFACE_REPO_URL`,
+`SINGULAR_INTERFACE_DIR`, and `SINGULAR_INTERFACE_GIT_REF` override its defaults.
+
 ## Command-line tools
 
 Both `desktop` and `server` include `zoxide`, `eza`, `dust`, `tlrc`, `duf`, and

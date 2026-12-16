@@ -70,8 +70,13 @@ constexpr size_t row_length = 0x1c;
 constexpr size_t row_prompt = 0x20;
 // Escape is a prefix of arrow keys. Use the input chunk to tell when it
 // arrived alone before asking libterm to consume that byte.
+#ifdef MATH_TUI_WOLFRAM_15
+constexpr size_t read_input_chunk = 0x41c00;
+constexpr size_t read_input_position = 0x41c28;
+#else
 constexpr size_t read_input_chunk = 0x46fa0;
 constexpr size_t read_input_position = 0x46fc8;
+#endif
 
 template<typename T>
 const T& field(const void* object, size_t offset) {
@@ -885,6 +890,19 @@ thread_local KeyAction pending_action = nullptr;
 void dispatch_key(console_t* console, void* data) {
     const auto key = std::string_view(pending_key);
     const auto original = pending_action;
+    if ((history || completion) && key.size() == 2 && key.front() == '\033' &&
+        key[1] >= 32 && key[1] < 127 && key[1] != '[' && key[1] != 'O') {
+        // libterm can combine Escape and a following printable character into
+        // an unbound Alt sequence. Cancel the popup and replay that character.
+        status_line(console, {});
+        if (completion && !completion->fuzzy) replace_editor(console, std::move(completion->draft));
+        completion.reset();
+        history.reset();
+        static const auto insert = native<KeyAction>("_Z18action_insert_charP9console_tPv");
+        unsigned int glyph = key[1];
+        insert(console, &glyph);
+        return;
+    }
     if (history) {
         if (enter_key(key) || cancel_key(key)) {
             status_line(console, {});
@@ -1054,10 +1072,16 @@ KeyAction keymap_t::get_action_for_key(KeyMap* map, std::string key) {
     const auto action = original(this, map, key);
     if (!active_console) return action;
     if (!action && key != "\022" && (!completion || key != "\033[Z")) {
-        if (key != "\033" || (!completion && !history)) return nullptr;
+        const bool escaped_printable = key.size() == 2 && key.front() == '\033' &&
+            key[1] >= 32 && key[1] < 127 && key[1] != '[' && key[1] != 'O';
+        if ((key != "\033" && !escaped_printable) || (!completion && !history)) return nullptr;
         const auto base = native_library().dli_fbase;
         const auto& chunk = field<std::string>(base, read_input_chunk);
-        if (field<size_t>(base, read_input_position) + 1 != chunk.size()) return nullptr;
+        const size_t next = field<size_t>(base, read_input_position) + 1;
+        // CSI/SS3 sequences belong to the terminal's arrow/function keys.
+        // Escape followed by ordinary input can arrive in the same read;
+        // consume the cancellation now and leave that next character intact.
+        if (next < chunk.size() && (chunk[next] == '[' || chunk[next] == 'O')) return nullptr;
     }
     pending_key = std::move(key);
     pending_action = action;

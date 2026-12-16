@@ -115,10 +115,12 @@ install_flint() {
 }
 
 install_finiteflow() {
-    local BUILD_JOBS FINITEFLOW_DEV_DIR FINITEFLOW_FLINT_PROVIDER FINITEFLOW_MATHLIB
+    local BUILD_JOBS FINITEFLOW_MATHLIB
+    local FINITEFLOW_DEV_DIR="${FINITEFLOW_DEV_DIR:-$HOME/dev/finiteflow}"
+    local FINITEFLOW_REPO_URL="${FINITEFLOW_REPO_URL:-https://github.com/peraro/finiteflow.git}"
+    local FINITEFLOW_FLINT_PROVIDER="${FINITEFLOW_FLINT_PROVIDER:-full}"
     setup_science_environment
     local FINITEFLOW_PREFIX_PATH="$SCI_PREFIX"
-    FINITEFLOW_FLINT_PROVIDER="${FINITEFLOW_FLINT_PROVIDER:-full}"
 
     case "$FINITEFLOW_FLINT_PROVIDER" in
         full)
@@ -150,12 +152,17 @@ install_finiteflow() {
 
     log_info "Installing FiniteFlow (dev sources in ~/dev/finiteflow)..."
 
-    FINITEFLOW_DEV_DIR="$HOME/dev/finiteflow"
     FINITEFLOW_MATHLIB="$SCI_PREFIX/lib"
     mkdir -p "$HOME/dev"
     mkdir -p "$FINITEFLOW_MATHLIB"
 
-    clone_or_update "https://github.com/peraro/finiteflow.git" "$FINITEFLOW_DEV_DIR"
+    # Fresh checkouts use the scientific branch; existing checkouts keep their
+    # own branch/upstream unless FINITEFLOW_GIT_REF explicitly overrides it.
+    if [[ -e "$FINITEFLOW_DEV_DIR/.git" ]]; then
+        clone_or_update "$FINITEFLOW_REPO_URL" "$FINITEFLOW_DEV_DIR" "${FINITEFLOW_GIT_REF:-}"
+    else
+        clone_or_update "$FINITEFLOW_REPO_URL" "$FINITEFLOW_DEV_DIR" "${FINITEFLOW_GIT_REF:-exp}"
+    fi
     cd "$FINITEFLOW_DEV_DIR"
 
     # If there was a previous build, clean it up first
@@ -266,7 +273,8 @@ install_blade() {
 
     if [ ! -d "$FINITEFLOW_DEV_DIR" ]; then
         log_info "FiniteFlow sources not found at $FINITEFLOW_DEV_DIR; cloning them for Blade integration."
-        clone_or_update "https://github.com/peraro/finiteflow.git" "$FINITEFLOW_DEV_DIR"
+        clone_or_update "${FINITEFLOW_REPO_URL:-https://github.com/peraro/finiteflow.git}" \
+            "$FINITEFLOW_DEV_DIR" "${FINITEFLOW_GIT_REF:-exp}"
     fi
 
     if [ ! -f "$FINITEFLOW_DEV_DIR/fflowmlink.so" ] || [ ! -f "$FINITEFLOW_DEV_DIR/mathlink/FiniteFlow.m" ]; then
@@ -412,6 +420,24 @@ install_fermat() {
     fi
 }
 
+install_ff_ext_packages() {
+    local checkout="$SCI_REPOS_DIR/ff_ext_packages" base_branch
+    local ref=${FF_EXT_PACKAGES_GIT_REF:-}
+    local repo_url=${FF_EXT_PACKAGES_REPO_URL:-git@github.com:peraro/ff_ext_packages.git}
+    if [[ -e "$checkout/.git" ]]; then
+        clone_or_update "$repo_url" "$checkout" "$ref"
+    else
+        clone_or_update "$repo_url" "$checkout" "$ref" || return 1
+        # The upstream repository has main; dev is our local work branch.
+        if [[ -z "$ref" ]]; then
+            base_branch=$(git -C "$checkout" symbolic-ref --quiet --short HEAD) || return 1
+            if [[ "$base_branch" != dev ]]; then
+                git -C "$checkout" checkout --track -b dev "$base_branch" || return 1
+            fi
+        fi
+    fi
+}
+
 install_science_extra() {
     setup_science_environment
     log_section "CLONING EXTRA SCIENTIFIC PACKAGES"
@@ -470,15 +496,16 @@ install_science_extra() {
     # Canonica
     clone_sci_repo "Canonica" "https://github.com/christophmeyer/CANONICA.git"
 
-    # Private FiniteFlow external packages
-    if ! clone_sci_repo "ff_ext_packages" "git@github.com:peraro/ff_ext_packages.git"; then
+    # Preserve existing local work branches, including dev tracking local main.
+    if ! install_ff_ext_packages; then
         component_incomplete "Cannot obtain private repo ff_ext_packages."
     fi
+}
 
-    # Private modification of Singular interface for Mathematica
-    if ! clone_sci_repo "singular" "git@github.com:vchestnov/singular.git"; then
-        component_incomplete "Cannot obtain private Singular interface repository."
-    fi
+install_singular_interface() {
+    log_section "SINGULAR MATHEMATICA INTERFACE"
+    clone_or_update "${SINGULAR_INTERFACE_REPO_URL:-git@github.com:vchestnov/singular.git}" \
+        "${SINGULAR_INTERFACE_DIR:-$SCI_REPOS_DIR/singular}" "${SINGULAR_INTERFACE_GIT_REF:-}"
 }
 
 install_qd() {

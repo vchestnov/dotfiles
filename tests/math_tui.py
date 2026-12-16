@@ -39,8 +39,10 @@ class TerminalTests(unittest.TestCase):
             cwd=str(self.directory), env={**self.env, **environment},
             timeout=35, encoding="utf-8", dimensions=dimensions,
         )
+        child.str_last_chars = 12000
         self.addCleanup(child.close)
-        if child.expect_exact(["In[1]:=", UNSUPPORTED]):
+        # A fresh cache compiles the hooks and starts metadata kernels first.
+        if child.expect_exact(["In[1]:=", UNSUPPORTED], timeout=90):
             self.skipTest(UNSUPPORTED)
         # The kernel prints the prompt before libterm starts reading keys.
         deadline = time.monotonic() + child.timeout
@@ -318,9 +320,8 @@ class TerminalTests(unittest.TestCase):
         child.expect_exact("Ctrl-R [] 2 + 41")
         child.send("Length")
         child.expect_exact('Ctrl-R [Length] Length[{"]", 1}]')
-        child.send("\x1b")
-        child.expect_exact("\x1b[2K")
-        child.sendline("3")
+        # Cancellation and the next ordinary key can share one terminal read.
+        child.sendline("\x1b3")
         child.expect_exact("Out[4]= 4")
         child.expect_exact("In[5]:=")
 
@@ -414,6 +415,56 @@ class TerminalTests(unittest.TestCase):
         child.expect_exact("In[2]:=")
         child.sendline("Quit[]")
         child.expect(pexpect.EOF)
+
+    def test_finished_hint_worker_preserves_unsubmitted_input(self):
+        kernel = Path(shutil.which(os.environ.get("MATH_TUI_KERNEL", "math"))).resolve()
+        library = Path("SystemFiles/Libraries/Linux-x86-64/libterm.so")
+        installation = next((parent for parent in kernel.parents if (parent / library).is_file()), None)
+        if installation is None:
+            self.skipTest("a native Wolfram installation is required")
+        fixture = self.directory / "delayed worker installation"
+        for relative in [library, Path("SystemFiles/Kernel/TextResources/English/Usage.m"),
+                         Path("SystemFiles/Kernel/Binaries/Linux-x86-64/WolframKernel")]:
+            target = fixture / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.symlink_to(installation / relative)
+        started, release, finished = (self.directory / name for name in
+                                      ("worker-started", "worker-release", "worker-finished"))
+        wrapper = fixture / "Executables/math"
+        wrapper.parent.mkdir()
+        wrapper.write_text(
+            '#!/usr/bin/python3\nimport os, pathlib, subprocess, sys, time\n'
+            'if os.environ.get("MATH_TUI_HINTS_OUTPUT"):\n'
+            f'    pathlib.Path({str(started)!r}).touch()\n'
+            '    deadline = time.monotonic() + 30\n'
+            f'    while not pathlib.Path({str(release)!r}).exists():\n'
+            '        if time.monotonic() > deadline: sys.exit(2)\n'
+            '        time.sleep(.01)\n'
+            f'    result = subprocess.run([{str(kernel)!r}, *sys.argv[1:]])\n'
+            f'    pathlib.Path({str(finished)!r}).touch()\n'
+            '    sys.exit(result.returncode)\n'
+            f'os.execv({str(kernel)!r}, [{str(kernel)!r}, *sys.argv[1:]])\n'
+        )
+        wrapper.chmod(0o700)
+        try:
+            child = self.launch(MATH_TUI_KERNEL=str(wrapper),
+                                XDG_CACHE_HOME=str(self.directory / "delayed worker cache"))
+            self.assertTrue(started.exists(), "help-cache worker did not start")
+            child.send("1 + ")
+            release.touch()
+            deadline = time.monotonic() + 30
+            while not finished.exists():
+                self.assertLess(time.monotonic(), deadline, "help-cache worker did not finish")
+                time.sleep(.01)
+            with self.assertRaises(pexpect.TIMEOUT):
+                child.expect_exact("In[2]:=", timeout=.5)
+            child.sendline("2")
+            child.expect_exact("Out[1]= 3")
+            child.expect_exact("In[2]:=")
+            child.sendline("Quit[]")
+            child.expect(pexpect.EOF)
+        finally:
+            release.touch()
 
 
 class PassthroughTests(unittest.TestCase):

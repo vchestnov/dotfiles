@@ -89,14 +89,29 @@ if grep -q '^  system-base[[:space:]]' "$tmp_dir/amflow-only.out"; then
 fi
 run_plan science-extra-amflow nothing --only science-extra
 awk '/^  [a-z]/ {print $1}' "$tmp_dir/science-extra-amflow.out" > "$tmp_dir/science-extra-order.out"
-printf '%s\n' amflow science-extra > "$tmp_dir/science-extra-expected.out"
+printf '%s\n' amflow singular-interface science-extra > "$tmp_dir/science-extra-expected.out"
 cmp -s "$tmp_dir/science-extra-order.out" "$tmp_dir/science-extra-expected.out" \
-    || fail 'science-extra must select AMFlow once, before cloning the other packages'
+    || fail 'science-extra must select AMFlow and the Singular interface once before the other packages'
 if "$bootstrap" nothing --only science-extra --skip amflow --dry-run > "$tmp_dir/amflow-prerequisite-error.out" 2>&1; then
     fail 'science-extra accepted an explicitly skipped AMFlow prerequisite'
 fi
 grep -q 'science-extra requires amflow' "$tmp_dir/amflow-prerequisite-error.out" \
     || fail 'AMFlow prerequisite refusal was unclear'
+
+run_plan singular-interface-only server --only singular-interface
+awk '/^  [a-z]/ {print $1}' "$tmp_dir/singular-interface-only.out" > "$tmp_dir/singular-interface-components.out"
+printf 'singular-interface\n' > "$tmp_dir/singular-interface-expected.out"
+cmp -s "$tmp_dir/singular-interface-components.out" "$tmp_dir/singular-interface-expected.out" \
+    || fail 'Singular interface must be installable without rebuilding scientific software'
+if "$bootstrap" nothing --only science-extra --skip singular-interface --dry-run > "$tmp_dir/interface-prerequisite-error.out" 2>&1; then
+    fail 'science-extra accepted an explicitly skipped Singular interface prerequisite'
+fi
+grep -q 'science-extra requires singular-interface' "$tmp_dir/interface-prerequisite-error.out" \
+    || fail 'Singular interface prerequisite refusal was unclear'
+run_plan server-without-science server --skip science
+if grep -Eq '^  (singular-interface|science-extra)[[:space:]]' "$tmp_dir/server-without-science.out"; then
+    fail 'skipping science must also skip its Singular interface'
+fi
 
 run_plan pysecdec-only server --only pysecdec
 awk '/^  [a-z]/ {print $1}' "$tmp_dir/pysecdec-only.out" > "$tmp_dir/pysecdec-components.out"
@@ -391,6 +406,8 @@ grep -q '^selected_components=$' "$tmp_dir/empty-run/state/bootstrap/last-run" \
     || fail 'empty run reported components that were not selected'
 
 bash "$repo_dir/tests/bootstrap_runner.sh"
+bash "$repo_dir/tests/bootstrap_git.sh"
+bash "$repo_dir/tests/science_sources.sh"
 bash "$repo_dir/tests/bootstrap_cli_tools.sh"
 bash "$repo_dir/tests/nerd_fonts_installer.sh"
 bash "$repo_dir/tests/graph_easy_installer.sh"

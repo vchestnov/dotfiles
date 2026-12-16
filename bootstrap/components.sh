@@ -168,10 +168,14 @@ register_component amflow \
     --installer install_amflow --file amflow.sh \
     --method 'tracked upstream source + C++ solver'
 
+register_component singular-interface \
+    --installer install_singular_interface --file science.sh \
+    --method 'private Git source (Mathematica interface)'
+
 register_component science-extra \
     --installer install_science_extra --file science.sh \
     --method 'tracked upstream source' \
-    --requires amflow
+    --requires amflow,singular-interface
 
 register_component pysecdec \
     --installer install_pysecdec --file pysecdec.sh \
@@ -235,5 +239,5 @@ register_component media \
     --method 'apt/system' \
     --sudo true
 
-register_group science 'gmp,ntl,mpfr,flint,julia,qd,finiteflow,finiteflow32,blade,gfan,fermat,msolve,amflow,science-extra'
+register_group science 'gmp,ntl,mpfr,flint,julia,qd,finiteflow,finiteflow32,blade,gfan,fermat,msolve,amflow,singular-interface,science-extra'
 register_group desktop-apps 'krita,messengers,media'

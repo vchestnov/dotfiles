@@ -64,21 +64,23 @@ setup_science_environment() {
 }
 
 clone_sci_repo() {
-    local name=$1 url=$2
+    local name=$1 url=$2 ref=${3:-}
     log_info "Setting up repo: $name"
-    clone_or_update "$url" "$SCI_REPOS_DIR/$name"
+    clone_or_update "$url" "$SCI_REPOS_DIR/$name" "$ref"
 }
 
 clone_or_update() {
     local repo_url="$1"
     local dest_dir="$2"
-    local branch="${3:-}"   # optional branch
+    local branch="${3:-}"   # optional explicit branch or tag
+    local status current_branch tracking_remote tracking_ref upstream
 
-    if [ -d "$dest_dir/.git" ]; then
+    if [[ -e "$dest_dir/.git" ]]; then
         log_info "Updating existing repository in $dest_dir"
         cd "$dest_dir" || return 1
 
-        if [[ -n "$(git status --porcelain)" ]]; then
+        status=$(git status --porcelain) || return 1
+        if [[ -n "$status" ]]; then
             log_warning "Repository has local changes; using it without updating: $dest_dir"
             return 0
         fi
@@ -88,30 +90,36 @@ clone_or_update() {
             return 1
         fi
 
-        # If no branch specified, detect default branch from remote
+        # An existing checkout owns its branch selection. In particular, a
+        # scientific work branch may track another local branch, not origin.
         if [[ -z "$branch" ]]; then
-            branch=$(git remote show origin 2>/dev/null \
-                        | awk '/HEAD branch/ {print $NF}') || branch=''
-
-            # Fallback to main/master if detection failed
-            if [[ -z "$branch" ]]; then
-                if git ls-remote --exit-code --heads origin main &>/dev/null; then
-                    branch="main"
-                elif git ls-remote --exit-code --heads origin master &>/dev/null; then
-                    branch="master"
-                else
-                    log_warning "Could not determine default branch for $repo_url; using 'main' as fallback."
-                    branch="main"
-                fi
+            if ! current_branch=$(git symbolic-ref --quiet --short HEAD); then
+                log_warning "Detached checkout; preserving its selected commit: $dest_dir"
+                return 0
             fi
+            if ! tracking_remote=$(git config --get "branch.$current_branch.remote") \
+                || ! tracking_ref=$(git config --get "branch.$current_branch.merge"); then
+                log_warning "Branch $current_branch has no upstream; preserving it without updating: $dest_dir"
+                return 0
+            fi
+            if [[ "$tracking_remote" != . ]]; then
+                git fetch "$tracking_remote" --prune || return 1
+            fi
+            upstream=$(git rev-parse --symbolic-full-name '@{upstream}') || return 1
+            log_info "Keeping branch $current_branch; fast-forwarding from $upstream"
+            git merge --ff-only "$upstream" || {
+                log_warning "Branch $current_branch cannot be fast-forwarded safely: $dest_dir"
+                return 1
+            }
+            return 0
         fi
 
-        # Fetch and fast-forward the chosen branch without rewriting local work.
-        git fetch --all --prune || return 1
+        # Explicit release/branch requests retain their existing semantics.
+        git fetch origin --prune || return 1
 
         if git show-ref --verify --quiet "refs/tags/$branch" && ! git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
             git checkout --detach "$branch" || return 1
-        elif [[ -n "$branch" ]]; then
+        elif git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
             # Try to checkout an existing local branch, otherwise create a tracking branch.
             if ! git checkout "$branch" 2>/dev/null; then
                 git checkout -b "$branch" "origin/$branch" 2>/dev/null || return 1
@@ -121,7 +129,8 @@ clone_or_update() {
                 return 1
             }
         else
-            git pull --ff-only || return 1
+            log_error "Requested branch or tag '$branch' is unavailable in $dest_dir"
+            return 1
         fi
     else
         log_info "Cloning new repository from $repo_url into $dest_dir"

@@ -134,8 +134,9 @@ in a terminal or use `:ReplV math-tui` in Vim or Neovim. You can also run
 - The prompt highlights matching brackets, system symbols, numbers, strings,
   and comments. Set `NO_COLOR=1` for plain input.
 
-The hooks are enabled for the tested Linux x86-64 Mathematica 14.3 terminal
-library. Other builds start plain `math` with a diagnostic.
+The hooks are enabled for the tested Linux x86-64 Mathematica 14.3 and 15.0
+terminal libraries. Each library fingerprint selects its verified input-buffer
+layout and its own cache. Other builds start plain `math` with a diagnostic.
 The first launch uses a C++20 compiler to build the hooks. The shared cache in
 `${XDG_CACHE_HOME:-$HOME/.cache}/math-tui` holds the hooks, system symbols,
 built-in options, and usage hints. A background worker prepares built-in

@@ -8,7 +8,7 @@ fail() {
 
 if [[ ${1:-} == --help ]]; then
     printf '%s\n' 'Usage: math-tui [math arguments]' \
-        'Add completion, syntax highlighting, and Ctrl-R history search to the native Mathematica 14.3 Linux terminal.' \
+        'Add completion, syntax highlighting, and Ctrl-R history search to supported Mathematica 14.3/15.0 Linux terminals.' \
         'Set MATH_TUI_KERNEL to select the Wolfram executable, or NO_COLOR to disable colors.'
     exit 0
 fi
@@ -30,16 +30,23 @@ case $kernel in
     *) installation='' ;;
 esac
 term_library="$installation/SystemFiles/Libraries/Linux-x86-64/libterm.so"
-# The hooks use private object layouts from this exact Wolfram build.
-supported_term_hash=251b34bc76effbe9e89881523a1862f07764ba0c64fbbb8902b137cbe8997504
+# Private layouts and input-buffer addresses are verified per terminal build.
 term_hash=''
 if [[ -n $installation && -r $term_library ]]; then
     term_hash=$(sha256sum < "$term_library")
 fi
-if [[ ${term_hash%% *} != "$supported_term_hash" ]]; then
-    printf 'math-tui: this Wolfram terminal build is unsupported. Starting plain math.\n' >&2
-    exec "$kernel" "$@"
-fi
+term_hash=${term_hash%% *}
+layout_flags=()
+case "$term_hash" in
+    251b34bc76effbe9e89881523a1862f07764ba0c64fbbb8902b137cbe8997504) ;;
+    9bba7915c534aa1255dc3034e2513f5470fa56e337e63c9abda272a94bc63600)
+        layout_flags=(-DMATH_TUI_WOLFRAM_15)
+        ;;
+    *)
+        printf 'math-tui: this Wolfram terminal build is unsupported. Starting plain math.\n' >&2
+        exec "$kernel" "$@"
+        ;;
+esac
 
 script=$(realpath -- "${BASH_SOURCE[0]}")
 source_file="${script%/*}/lib/math-tui.cpp"
@@ -47,7 +54,7 @@ completion_file="${script%/*}/lib/math-tui-completion.hpp"
 wolfram_file="${script%/*}/lib/math-tui.wl"
 source_hash=$(cat -- "$source_file" "$completion_file" | sha256sum)
 wolfram_hash=$(sha256sum < "$wolfram_file")
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/math-tui/$supported_term_hash"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/math-tui/$term_hash"
 library="$cache/${source_hash%% *}.so"
 symbols="$cache/system-symbols"
 options="$cache/system-options-${wolfram_hash%% *}"
@@ -61,13 +68,13 @@ if [[ ! -s $library ]]; then
     command -v -- "$compiler" >/dev/null || fail 'a C++ compiler is required to build the terminal hooks.'
     temporary=$(mktemp -- "$cache/library.XXXXXXXX")
     "$compiler" -std=c++20 -O2 -Wall -Wextra -Wpedantic -fPIC -shared \
-        "$source_file" -o "$temporary" -ldl || fail 'could not build the terminal hooks.'
+        "${layout_flags[@]}" "$source_file" -o "$temporary" -ldl || fail 'could not build the terminal hooks.'
     mv -fT -- "$temporary" "$library"
     temporary=''
 fi
 if [[ ! -s $symbols ]]; then
     temporary=$(mktemp -- "$cache/symbols.XXXXXXXX")
-    "$kernel" -noinit -noprompt -run \
+    "$kernel" -noinit -noprompt -nopaclet -nostartuppaclets -run \
         'WriteString[First[$Output], StringRiffle[Names["System`*"], "\n"], "\n"]; Quit[]' \
         </dev/null > "$temporary" || fail 'could not query Wolfram system symbols.'
     grep -qx Integrate "$temporary" || fail 'the kernel returned an invalid symbol list.'
@@ -89,22 +96,26 @@ if [[ ! -s $options ]]; then
     temporary=''
 fi
 
-# Keep the reference worker off the interactive kernel's controlling terminal.
+# Reparent the reference worker before exec. A child exiting later can interrupt
+# libterm's select() and submit the interactive kernel's unfinished input.
 if [[ ! -s $hints && -r $installation/SystemFiles/Kernel/TextResources/English/Usage.m ]]; then
-    (
-        umask 077
-        exec {lock_fd}>"$cache/system-hints.lock"
-        flock -n "$lock_fd" || exit 0
-        [[ ! -s $hints ]] || exit 0
-        temporary=$(mktemp -- "$cache/hints.XXXXXXXX")
-        if MATH_TUI_WOLFRAM="$wolfram_file" MATH_TUI_HINTS_OUTPUT="$temporary" \
-            setsid --wait "$kernel" -noinit -noprompt -nopaclet -nostartuppaclets -run \
-            'Get[Environment["MATH_TUI_WOLFRAM"]]; MathTUI`Private`systemHints[]; Quit[]' \
-            && grep -q $'^System`Integrate\t.' "$temporary"; then
-            mv -fT -- "$temporary" "$hints"
-            temporary=''
-        fi
-    ) </dev/null >/dev/null 2>&1 &
+    setsid --fork bash -s -- "$cache" "$hints" "$wolfram_file" "$kernel" <<'HINT_WORKER' >/dev/null 2>&1
+set -Eeuo pipefail
+cache=$1 hints=$2 wolfram_file=$3 kernel=$4 temporary=''
+umask 077
+trap 'if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi' EXIT
+exec {lock_fd}>"$cache/system-hints.lock"
+flock -n "$lock_fd" || exit 0
+[[ ! -s $hints ]] || exit 0
+temporary=$(mktemp -- "$cache/hints.XXXXXXXX")
+if MATH_TUI_WOLFRAM="$wolfram_file" MATH_TUI_HINTS_OUTPUT="$temporary" \
+    "$kernel" -noinit -noprompt -nopaclet -nostartuppaclets -run \
+    'Get[Environment["MATH_TUI_WOLFRAM"]]; MathTUI`Private`systemHints[]; Quit[]' \
+    </dev/null && grep -q $'^System`Integrate\t.' "$temporary"; then
+    mv -fT -- "$temporary" "$hints"
+    temporary=''
+fi
+HINT_WORKER
 fi
 
 # The loader splits LD_PRELOAD on spaces and colons even inside path names.
